@@ -1,6 +1,8 @@
 {
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
+    # Ladybird alpha, pending https://github.com/NixOS/nixpkgs/pull/584562.
+    ladybird-nixpkgs.url = "github:NixOS/nixpkgs/02763ecf509b58bcce665f7b66ab3febf9c74d07";
     r2modman.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-parts = {
       url = "github:hercules-ci/flake-parts";

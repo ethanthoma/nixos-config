@@ -534,6 +534,22 @@
         "type": "github"
       }
     },
+    "ladybird-nixpkgs": {
+      "locked": {
+        "lastModified": 1795471097,
+        "narHash": "sha256-XuvaEOOmulLwlZe2kpW/qSXBf2lwPXCYo7o0u/DH5Cc=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "02763ecf509b58bcce665f7b66ab3febf9c74d07",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "02763ecf509b58bcce665f7b66ab3febf9c74d07",
+        "type": "github"
+      }
+    },
     "nixos-hardware": {
       "inputs": {
         "nixpkgs": "nixpkgs_4"
@@ -778,6 +794,7 @@
         "impermanence": "impermanence",
         "import-tree": "import-tree",
         "jlsblk": "jlsblk",
+        "ladybird-nixpkgs": "ladybird-nixpkgs",
         "nixos-hardware": "nixos-hardware",
         "nixpkgs": "nixpkgs_5",
         "pi": "pi",

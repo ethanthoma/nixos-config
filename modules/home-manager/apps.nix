@@ -32,6 +32,7 @@
       home.packages = [
         hatchzip
         jlsblk
+        inputs.ladybird-nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.ladybird
         pkgs.gh
         pkgs.tre
         pkgs.wget
