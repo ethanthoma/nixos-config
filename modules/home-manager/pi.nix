@@ -52,6 +52,14 @@
       xdg.configFile = {
         "pi-matterstate/AGENTS.md".source = ./AGENTS.md;
         "pi-matterstate/extensions/pi-goal".source = inputs.pi-goal;
+        "pi-matterstate/extensions/model-offering.js".text = ''
+          // Replacing provider lists also limits /model, unlike enabledModels.
+          export default function (pi) {
+            for (const [provider, config] of Object.entries(${builtins.readFile ./pi-model-offering.json})) {
+              pi.registerProvider(provider, config);
+            }
+          }
+        '';
         "pi-matterstate/models.json".text = builtins.toJSON {
           providers.google-vertex.modelOverrides."gemini-4-neon".contextWindow = 256000;
         };
