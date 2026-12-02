@@ -16,6 +16,18 @@
         "type": "github"
       }
     },
+    "agy-release": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-3vX2fH9U+HrfCSAP2wzwn09hZInUBPBYIJ/odFZbyS8=",
+        "type": "file",
+        "url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json"
+      }
+    },
     "atlas-codex-cli": {
       "inputs": {
         "flake-utils": "flake-utils",
@@ -781,6 +793,7 @@
     "root": {
       "inputs": {
         "advanced-tab-groups": "advanced-tab-groups",
+        "agy-release": "agy-release",
         "atlas-codex-cli": "atlas-codex-cli",
         "atlas-home-manager": "atlas-home-manager",
         "atlas-nixpkgs": "atlas-nixpkgs",
