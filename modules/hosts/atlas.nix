@@ -24,9 +24,9 @@ in
         services.bootvine.enable = true;
       }
       inputs.bootvine.nixosModules.default
+      self.nixosModules.sops
       inputs.holyfurries.nixosModules.atlas
       ./_atlas/configuration.nix
-      self.nixosModules.google-cloud
       inputs.atlas-home-manager.nixosModules.home-manager
       {
         home-manager.useGlobalPkgs = true;

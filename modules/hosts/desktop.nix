@@ -13,6 +13,7 @@ in
     specialArgs = { inherit hostname; };
     modules = [
       self.nixosModules.common
+      self.nixosModules.sops
       inputs.bootvine.nixosModules.default
       { services.bootvine.enable = true; }
       self.nixosModules.bluetooth
@@ -205,7 +206,6 @@ in
       self.nixosModules.syncthing
       self.nixosModules.probe-rs
       self.nixosModules.sigrok
-      self.nixosModules.google-cloud
       self.nixosModules.user
       {
         networking.hostName = hostname;

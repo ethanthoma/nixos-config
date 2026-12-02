@@ -12,6 +12,7 @@ in
     specialArgs = { inherit hostname; };
     modules = [
       self.nixosModules.common
+      self.nixosModules.sops
       self.nixosModules.bluetooth
       self.nixosModules.hyprland
       self.nixosModules.networking
@@ -136,7 +137,6 @@ in
       self.nixosModules.yubikey
       self.nixosModules.yubikey-pam
       self.nixosModules.syncthing
-      self.nixosModules.google-cloud
       self.nixosModules.user
       inputs.nixos-hardware.nixosModules.microsoft-surface-pro-9
       {
