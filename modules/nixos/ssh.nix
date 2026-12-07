@@ -6,6 +6,16 @@
       # gpg-agent (incl. SSH support) is managed in home-manager (gpg.nix) so it
       # can live at an XDG homedir with matching socket paths — see that module.
       services.openssh.enable = true;
+      programs.mosh = {
+        enable = true;
+        openFirewall = false;
+      };
+      networking.firewall.interfaces.tailscale0.allowedUDPPortRanges = [
+        {
+          from = 60000;
+          to = 61000;
+        }
+      ];
 
       # Pinned tailnet host keys: BatchMode sshes (codex's atlas credential
       # fetch, nix remote builds) fail hard on unknown hosts, so unpinned
