@@ -53,11 +53,7 @@
         ];
       };
 
-      programs.bash = {
-        bashrcExtra = ''
-          export PKG_CONFIG_PATH="${pkgs.openssl.dev}/lib/pkgconfig"
-        '';
-      };
+      home.sessionVariables.PKG_CONFIG_PATH = "${pkgs.openssl.dev}/lib/pkgconfig";
 
       home.activation =
         let

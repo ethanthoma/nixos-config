@@ -28,7 +28,7 @@
         };
 
       programs.bash = {
-        bashrcExtra = ''
+        initExtra = lib.mkOrder 2000 ''
           # tmux autostart
           if command -v tmux &>/dev/null && [ -z "$TMUX" ]; then
               if tmux has-session &>/dev/null; then

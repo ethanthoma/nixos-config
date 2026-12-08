@@ -178,7 +178,7 @@
         enable = true;
         enableCompletion = true;
         shellAliases.lsblk = lib.getExe jlsblk;
-        bashrcExtra = ''
+        initExtra = ''
           mkdir -p ${config.home.homeDirectory}/.config
 
           # trashy speaks the freedesktop trash spec, so `rm` and oil.nvim share

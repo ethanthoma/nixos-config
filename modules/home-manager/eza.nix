@@ -15,7 +15,7 @@
       home.sessionVariables."EZA_CONFIG_DIR" = "$HOME/.config/eza";
 
       programs.bash = {
-        bashrcExtra = ''
+        initExtra = ''
           alias ls='exa --icons -F -H --group-directories-first --git -1'
           alias ll='ls -alF'
           alias lt="exa --tree --level=2 --long --icons --git"

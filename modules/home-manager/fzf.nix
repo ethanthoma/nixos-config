@@ -16,7 +16,7 @@ in
           tmux.enableShellIntegration = true;
         };
 
-        bash.bashrcExtra = ''
+        bash.initExtra = ''
           export FZF_DEFAULT_OPTS="
               --height 50% --layout=reverse --border
               --color=fg:${palette.subtle},bg:${palette.base},hl:${palette.rose}
