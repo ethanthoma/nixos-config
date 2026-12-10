@@ -1,16 +1,14 @@
-{ inputs, self, ... }:
-let
-  release = builtins.fromJSON (builtins.readFile inputs.agy-release);
-in
+{ self, ... }:
 {
   perSystem =
     { pkgs, ... }:
     {
       packages.agy = pkgs.stdenv.mkDerivation {
         pname = "antigravity-cli";
-        inherit (release) version;
+        version = "1.5.27";
         src = pkgs.fetchurl {
-          inherit (release) url sha512;
+          url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/linux-x64/cli_linux_x64.tar.gz";
+          hash = "sha512-EOS2gcOI4CDVbyXgfBg41d7iojpXss02vDVMAqWNIStsvDsLfnE8is1pesHnQxervWCu67Y1GuIcOhWMfs74vg==";
         };
         nativeBuildInputs = [
           pkgs.autoPatchelfHook
