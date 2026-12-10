@@ -20,7 +20,7 @@
         settings = {
           inherit devices;
           folders."keepass" = {
-            path = "/home/ethanthoma/keepass";
+            path = "/home/ethanthoma/.local/share/keepass";
             devices = builtins.attrNames devices;
           };
         };
