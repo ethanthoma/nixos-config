@@ -154,6 +154,12 @@
               defaultProvider: "openai",
               defaultModel: "gpt-6.1-sol",
               defaultThinkingLevel: "low",
+              enabledModels: [
+                "{@(!(openai|openai-*|google|google-*))/!(gpt-*|gemini-*|o1|o1-*|o3|o3-*|o4|o4-*),*/gpt-6.1-sol}",
+                "*/gpt-6.2-astra",
+                "*/@(gpt-6.2-sol|gpt-6.@([3-9]|[1-9][0-9])*|gpt-@([7-9]|[1-9][0-9])*)",
+                "*/@(gemini-4-neon|gemini-@([5-9]|[1-9][0-9])*)"
+              ],
               defaultTools: ["+codemode"]
             } | .compaction.enabled = true
           ' "$([ -f "$settings" ] && printf '%s' "$settings" || printf /dev/null)" > "$temporary"; then
