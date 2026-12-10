@@ -165,6 +165,77 @@ in
 
           systemd.tmpfiles.rules = [ "d /games 0755 ethanthoma users - -" ];
 
+          systemd.services.bcachefs-home-snapshot = {
+            description = "Create and prune read-only bcachefs snapshots of /home";
+            path = [
+              pkgs.bcachefs-tools
+              pkgs.coreutils
+              pkgs.util-linux
+            ];
+            serviceConfig = {
+              Type = "oneshot";
+              RuntimeDirectory = "bcachefs-home-snapshot";
+              PrivateMounts = true;
+            };
+            script = ''
+              set -euo pipefail
+              export LC_ALL=C
+
+              pool="/run/bcachefs-home-snapshot/pool"
+              snap_dir="$pool/snapshots/home"
+              mkdir -p "$pool"
+              trap 'mountpoint -q "$pool" && umount "$pool" || true' EXIT
+
+              mount -t bcachefs /dev/mapper/cryptpool1:/dev/mapper/cryptpool2 "$pool"
+              install -d -m 0700 "$snap_dir"
+
+              stamp=$(date -u +%Y-%m-%dT%H-%M-%SZ)
+              today=$(date -u +%Y-%m-%d)
+
+              hourly="$snap_dir/hourly-$stamp"
+              if [ ! -e "$hourly" ]; then
+                bcachefs subvolume snapshot -r "$pool/home" "$hourly"
+              fi
+
+              daily="$snap_dir/daily-$today"
+              if [ ! -e "$daily" ]; then
+                bcachefs subvolume snapshot -r "$pool/home" "$daily"
+              fi
+
+              prune() {
+                local prefix=$1
+                local keep=$2
+                local -a snaps=()
+                local path
+                for path in "$snap_dir"/"$prefix"-*; do
+                  if [ -e "$path" ]; then
+                    snaps+=("$path")
+                  fi
+                done
+                local count=''${#snaps[@]}
+                if (( count > keep )); then
+                  local i
+                  for (( i = 0; i < count - keep; i++ )); do
+                    bcachefs subvolume delete "''${snaps[$i]}"
+                  done
+                fi
+              }
+
+              prune hourly 24
+              prune daily 7
+            '';
+          };
+
+          systemd.timers.bcachefs-home-snapshot = {
+            description = "Hourly read-only bcachefs snapshot of /home";
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnCalendar = "hourly";
+              Persistent = true;
+              RandomizedDelaySec = "2m";
+            };
+          };
+
           fileSystems."/etc/nixos" = {
             device = "/persist/etc/nixos";
             fsType = "none";
