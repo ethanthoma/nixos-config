@@ -39,10 +39,6 @@
       url = "github:Vertex-Mods/Advanced-Tab-Groups";
       flake = false;
     };
-    codex-cli = {
-      url = "github:sadjow/codex-cli-nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     pi = {
       url = "github:earendil-works/pi/stable";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -70,10 +66,6 @@
     atlas-nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     atlas-home-manager = {
       url = "github:nix-community/home-manager";
-      inputs.nixpkgs.follows = "atlas-nixpkgs";
-    };
-    atlas-codex-cli = {
-      url = "github:sadjow/codex-cli-nix";
       inputs.nixpkgs.follows = "atlas-nixpkgs";
     };
     holyfurries.url = "github:holyfurries/website";

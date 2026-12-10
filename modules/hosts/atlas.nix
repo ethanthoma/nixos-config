@@ -8,7 +8,6 @@ let
   # nixpkgs and builds everything against it. Its modules live in ./_atlas and see these under the usual names.
   atlas_inputs = {
     runboard = inputs.runboard;
-    codex-cli = inputs.atlas-codex-cli;
     pi = inputs.pi;
   };
 in

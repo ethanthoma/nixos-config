@@ -12,7 +12,6 @@ in
         self.homeManagerModules.cli
         self.homeManagerModules.apps
         self.homeManagerModules.antigravity
-        self.homeManagerModules.codex
         self.homeManagerModules.eza
         self.homeManagerModules.fizzy
         self.homeManagerModules.fuzzel
