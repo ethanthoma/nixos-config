@@ -25,48 +25,25 @@
         '';
       });
       matterstateCloudConfig = "${config.xdg.configHome}/gcloud-matterstate";
-      matterstatePi = pkgs.runCommand "pi-matterstate" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-        mkdir -p "$out/bin"
-        makeWrapper ${piPackage}/bin/pi "$out/bin/pi-matterstate" \
-          --unset GOOGLE_CLOUD_API_KEY \
-          --unset GEMINI_API_KEY \
-          --set GOOGLE_APPLICATION_CREDENTIALS ${lib.escapeShellArg "${matterstateCloudConfig}/application_default_credentials.json"} \
-          --set CLOUDSDK_CONFIG ${lib.escapeShellArg matterstateCloudConfig} \
-          --set GOOGLE_CLOUD_PROJECT ultimate-rig-515507-e9 \
-          --set GOOGLE_CLOUD_QUOTA_PROJECT ultimate-rig-515507-e9 \
-          --set GOOGLE_CLOUD_LOCATION global \
-          --set PI_CODING_AGENT_DIR ${lib.escapeShellArg "${config.xdg.configHome}/pi-matterstate"} \
-          --add-flags '--provider google-vertex --model gemini-4-neon'
-        makeWrapper ${pkgs.google-cloud-sdk}/bin/gcloud "$out/bin/gcloud-matterstate" \
-          --unset GOOGLE_APPLICATION_CREDENTIALS \
-          --set CLOUDSDK_CONFIG ${lib.escapeShellArg matterstateCloudConfig} \
-          --set CLOUDSDK_CORE_PROJECT ultimate-rig-515507-e9
-      '';
+      matterstateGcloud =
+        pkgs.runCommand "gcloud-matterstate" { nativeBuildInputs = [ pkgs.makeWrapper ]; }
+          ''
+            mkdir -p "$out/bin"
+            makeWrapper ${pkgs.google-cloud-sdk}/bin/gcloud "$out/bin/gcloud-matterstate" \
+              --unset GOOGLE_APPLICATION_CREDENTIALS \
+              --set CLOUDSDK_CONFIG ${lib.escapeShellArg matterstateCloudConfig} \
+              --set CLOUDSDK_CORE_PROJECT ultimate-rig-515507-e9
+          '';
     in
     {
       imports = [ self.homeManagerModules.pi-settings ];
       home.packages = [
         piPackage
-        matterstatePi
+        matterstateGcloud
         piFiles
       ];
 
       xdg.configFile = {
-        "pi-matterstate/AGENTS.md".source = ./AGENTS.md;
-        "pi-matterstate/extensions/pi-goal".source = inputs.pi-goal;
-        "pi-matterstate/extensions/pi-files.ts".source = "${piFiles}/share/pi-files/index.ts";
-        "pi-matterstate/extensions/model-offering.js".text = ''
-          // Replacing provider lists also limits /model, unlike enabledModels.
-          export default function (pi) {
-            for (const [provider, config] of Object.entries(${builtins.readFile ./pi-model-offering.json})) {
-              pi.registerProvider(provider, config);
-            }
-          }
-        '';
-        "pi-matterstate/models.json".text = builtins.toJSON {
-          providers.google-vertex.modelOverrides."gemini-4-neon".contextWindow = 256000;
-        };
-
         "pi/AGENTS.md".source = ./AGENTS.md;
         "pi/extensions/pi-goal".source = inputs.pi-goal;
         "pi/extensions/pi-files.ts".source = "${piFiles}/share/pi-files/index.ts";
@@ -145,7 +122,6 @@
     in
     {
       xdg.configFile."pi/keybindings.json".text = keybindings;
-      xdg.configFile."pi-matterstate/keybindings.json".text = keybindings;
 
       # Pi writes runtime state here, so merge defaults instead of linking a read-only file.
       home.activation.piSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

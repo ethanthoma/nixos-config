@@ -8,8 +8,8 @@ through `read`.
 
 ## Use
 
-Home Manager installs the binary and extension for both `pi` and
-`pi-matterstate`. After activation, use `/reload` in existing Pi sessions.
+Home Manager installs the binary and extension for `pi`. After activation, use
+`/reload` in existing Pi sessions.
 
 ### Find files and search content
 
