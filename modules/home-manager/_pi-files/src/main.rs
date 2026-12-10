@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use xattr::FileExt;
 
+mod discovery;
+
 const FILE_BYTES_MAX: u64 = 16 * 1024 * 1024;
 const REQUEST_BYTES_MAX: u64 = 2 * FILE_BYTES_MAX;
 const OUTPUT_BYTES_MAX: usize = 32 * 1024;
@@ -46,6 +48,8 @@ enum Request {
         path: PathBuf,
         content: String,
     },
+    Find(discovery::FindRequest),
+    Search(discovery::SearchRequest),
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -90,6 +94,8 @@ enum Response {
         diff_complete: bool,
         changed: bool,
     },
+    Found(discovery::FindPage),
+    Searched(discovery::SearchPage),
     Error(Failure),
 }
 
@@ -171,6 +177,8 @@ fn execute(request: Request) -> Result<Response> {
             changes,
         } => edit_file(&path, &revision, &changes),
         Request::Create { path, content } => create_file(&path, &content),
+        Request::Find(request) => discovery::find(request).map(Response::Found),
+        Request::Search(request) => discovery::search(request).map(Response::Searched),
     }
 }
 
@@ -191,6 +199,11 @@ fn revision(path: &Path, content: &str) -> String {
 }
 
 fn snapshot(path: &Path) -> Result<Snapshot> {
+    text_snapshot(path)?
+        .ok_or_else(|| Failure::new("unsupported_encoding", "File is not NUL-free UTF-8 text"))
+}
+
+fn text_snapshot(path: &Path) -> Result<Option<Snapshot>> {
     let path = fs::canonicalize(path).map_err(operational)?;
     let file = fs::OpenOptions::new()
         .read(true)
@@ -221,14 +234,6 @@ fn snapshot(path: &Path) -> Result<Snapshot> {
             "File grew beyond the 16 MiB snapshot limit",
         ));
     }
-    let content = String::from_utf8(bytes)
-        .map_err(|error| Failure::new("unsupported_encoding", error.to_string()))?;
-    if content.contains('\0') {
-        return Err(Failure::new(
-            "unsupported_encoding",
-            "NUL-containing files are not text",
-        ));
-    }
     let current_metadata = fs::metadata(&path).map_err(operational)?;
     if !same_file_state(&metadata, &current_metadata) {
         return Err(Failure::new(
@@ -236,14 +241,18 @@ fn snapshot(path: &Path) -> Result<Snapshot> {
             "File changed during the read. Retry the read.",
         ));
     }
+    let content = match String::from_utf8(bytes) {
+        Ok(content) if !content.contains('\0') => content,
+        Ok(_) | Err(_) => return Ok(None),
+    };
     let revision = revision(&path, &content);
-    Ok(Snapshot {
+    Ok(Some(Snapshot {
         path,
         content,
         revision,
         metadata,
         file,
-    })
+    }))
 }
 
 fn same_file_state(first: &Metadata, second: &Metadata) -> bool {

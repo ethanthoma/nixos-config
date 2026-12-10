@@ -6,6 +6,7 @@ import {
 	type ExtensionAPI,
 	withFileMutationQueue,
 } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 
 const binary = process.env.PI_FILES_BIN ?? "@piFiles@/bin/pi-files";
@@ -41,9 +42,72 @@ const edited_schema = Type.Object({
 	diff_complete: Type.Boolean(),
 	changed: Type.Boolean(),
 });
+const page_fields = {
+	root: Type.String(),
+	next_cursor: Type.Union([Type.String(), Type.Null()]),
+	complete: Type.Boolean(),
+};
+const found_schema = Type.Object({
+	kind: Type.Literal("found"),
+	...page_fields,
+	matches: Type.Array(
+		Type.Object({
+			path: Type.String(),
+			match_kind: Type.Union([
+				Type.Literal("glob"),
+				Type.Literal("exact_path"),
+				Type.Literal("exact_filename"),
+				Type.Literal("path_component"),
+				Type.Literal("fuzzy"),
+			]),
+			score: Type.Integer({ minimum: 0 }),
+		}),
+	),
+});
+const searched_schema = Type.Object({
+	kind: Type.Literal("searched"),
+	...page_fields,
+	skipped: Type.Object({
+		binary: Type.Integer({ minimum: 0 }),
+		oversized: Type.Integer({ minimum: 0 }),
+	}),
+	matches: Type.Array(
+		Type.Object({
+			path: Type.String(),
+			revision: Type.String(),
+			line: Type.Integer({
+				minimum: 1,
+				description: "Matching line, excluding context",
+			}),
+			start_line: line,
+			end_line: line,
+			content: Type.String({
+				description:
+					"Exact source from start_line through end_line, including context and original line endings",
+			}),
+		}),
+	),
+});
+const discovery_parameters = {
+	query: Type.String({ minLength: 1, maxLength: 1024 }),
+	root: Type.Optional(
+		Type.String({ description: "Directory, relative to cwd by default" }),
+	),
+	include: Type.Optional(
+		Type.Array(Type.String({ maxLength: 1024 }), { maxItems: 32 }),
+	),
+	exclude: Type.Optional(
+		Type.Array(Type.String({ maxLength: 1024 }), { maxItems: 32 }),
+	),
+	hidden: Type.Optional(Type.Boolean()),
+	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+	cursor: Type.Optional(Type.String({ maxLength: 256 })),
+};
 const response_schema = Type.Union([
 	text_schema,
 	edited_schema,
+	found_schema,
+	searched_schema,
 	failure_schema,
 ]);
 type Response = Static<typeof response_schema>;
@@ -131,6 +195,12 @@ function tool_result(data: Response, numbered = true) {
 		case "edited":
 			text = `${data.path}\nrevision: ${data.revision}\n${data.changed ? "Applied" : "Unchanged"}\n${data.diff}${data.diff_complete ? "" : "\nDiff preview truncated. Read the changed ranges to inspect the result."}`;
 			break;
+		case "found":
+			text = `${data.root}\ncomplete: ${data.complete}, next_cursor: ${data.next_cursor}\n${data.matches.map((match) => `${match.path} [${match.match_kind}, score: ${match.score}]`).join("\n")}`;
+			break;
+		case "searched":
+			text = `${data.root}\ncomplete: ${data.complete}, next_cursor: ${data.next_cursor}\nskipped binary: ${data.skipped.binary}, oversized: ${data.skipped.oversized}\n\n${data.matches.map((match) => `${match.path}:${match.line}\nrevision: ${match.revision}\nlines: ${match.start_line}-${match.end_line}\n${match.content}`).join("\n\n")}`;
+			break;
 	}
 	return {
 		content: [{ type: "text" as const, text }],
@@ -142,13 +212,100 @@ function tool_result(data: Response, numbered = true) {
 
 export default function register(pi: ExtensionAPI): void {
 	pi.registerTool({
+		name: "find",
+		label: "Find",
+		description:
+			"Find regular workspace files using fuzzy filenames (default, case-insensitive subsequences) or explicit glob mode. Exact paths and filenames outrank fuzzy matches. Honors .gitignore and .ignore, excludes hidden files by default, never follows symlinks or enters .git. root defaults to cwd. include/exclude are root-relative glob lists. Returns paths, not content revisions. Default page: 20, maximum 100, within 32 KiB.",
+		promptSnippet: "Discover filenames with structured fuzzy or glob results",
+		promptGuidelines: [
+			"Use find for filenames and search for file contents instead of shell find/rg pipelines. Narrow root and use include/exclude globs when possible.",
+			"Follow next_cursor with the same query, scope, and mode until null. Restart without cursor after stale_cursor. Find returns paths only. Read relevant content before editing.",
+		],
+		parameters: Type.Object({
+			...discovery_parameters,
+			mode: Type.Optional(
+				Type.Union([Type.Literal("fuzzy"), Type.Literal("glob")]),
+			),
+		}),
+		outputSchema: Type.Union([found_schema, failure_schema]),
+		renderCall(args, theme) {
+			return new Text(
+				`${theme.fg("toolTitle", theme.bold("find"))} ${theme.fg("accent", args.query ?? "")} ${theme.fg("toolOutput", `in ${args.root ?? "."} (${args.mode ?? "fuzzy"})`)}`,
+				0,
+				0,
+			);
+		},
+		async execute(_id, params, signal, _on_update, context) {
+			const { root, include, exclude, hidden, ...options } = params;
+			return tool_result(
+				await request(
+					{
+						...options,
+						operation: "find",
+						scope: {
+							root: absolute_path(context.cwd, root ?? "."),
+							include,
+							exclude,
+							hidden,
+						},
+					},
+					context.cwd,
+					signal,
+				),
+			);
+		},
+	});
+
+	pi.registerTool({
+		name: "search",
+		label: "Search",
+		description:
+			"Search NUL-free UTF-8 workspace files, one line at a time. Literal and case-sensitive by default, with explicit regex mode and case_sensitive=false. Same root/include/exclude/hidden rules as find. Returns exact whole-line content, 1-based line ranges, and freshly validated revisions usable by edit. context is 0..5 lines on each side. Empty matches succeed. Follow next_cursor for continuation. Oversized files are counted and make complete=false even when next_cursor=null. Unreadable files fail explicitly. Default page: 20, maximum 100, within 32 KiB.",
+		promptSnippet:
+			"Search literal text or regex with exact line context and edit revisions",
+		promptGuidelines: [
+			"Prefer literal search. Regex syntax only applies with mode=regex. No shell quoting or escaping is needed for literal queries, including leading dashes or braces.",
+			"Search content contains only source bytes. A match's revision can be used for edits to the returned lines. Read surrounding code when needed and read again after stale_revision.",
+			"Follow next_cursor with unchanged query, scope, mode, case sensitivity, and context. A page may be empty but still have a continuation. Check complete and skipped. Restart after stale_cursor.",
+		],
+		parameters: Type.Object({
+			...discovery_parameters,
+			mode: Type.Optional(
+				Type.Union([Type.Literal("literal"), Type.Literal("regex")]),
+			),
+			case_sensitive: Type.Optional(Type.Boolean()),
+			context: Type.Optional(Type.Integer({ minimum: 0, maximum: 5 })),
+		}),
+		outputSchema: Type.Union([searched_schema, failure_schema]),
+		async execute(_id, params, signal, _on_update, context) {
+			const { root, include, exclude, hidden, ...options } = params;
+			return tool_result(
+				await request(
+					{
+						...options,
+						operation: "search",
+						scope: {
+							root: absolute_path(context.cwd, root ?? "."),
+							include,
+							exclude,
+							hidden,
+						},
+					},
+					context.cwd,
+					signal,
+				),
+			);
+		},
+	});
+
+	pi.registerTool({
 		name: "read",
 		label: "Read",
 		description:
 			"Read UTF-8 text with a revision and exact, unannotated structured content. Window mode returns whole lines within 32 KiB and at most 1000 lines, with next_line for continuation. Complete mode returns the entire file or a size error, never partial content. Text snapshots are limited to 16 MiB. Images use Pi's built-in reader.",
 		promptSnippet: "Read text with revisions, explicit completeness, or images",
 		promptGuidelines: [
-			"Use read before edit and copy its revision. In codemode, read returns an object: use result.content, not the whole result, as file text. Check kind and complete before parsing a whole document.",
+			"Read relevant content before editing and copy its revision. Search revisions also cover the lines returned in a match. In codemode, read returns an object: use result.content, not the whole result, as file text. Check kind and complete before parsing a whole document.",
 			"Use read mode=complete for JSON parsing. A complete read errors rather than truncates. Window reads return next_line without adding annotations to content.",
 		],
 		parameters: Type.Object({
@@ -206,7 +363,7 @@ export default function register(pi: ExtensionAPI): void {
 		name: "edit",
 		label: "Edit",
 		description:
-			"Edit one UTF-8 file by original 1-based line ranges against the exact revision returned by read. Provide replacement content only. Rejects stale revisions and overlapping changes before writing. Preserves untouched bytes and permission bits. Content is literal: include the desired line endings and final newline. Insert at total_lines+1 to append. Create never overwrites an existing file and requires an existing parent directory.",
+			"Edit one UTF-8 file by original 1-based line ranges against the exact revision returned by read or search. Provide replacement content only. Rejects stale revisions and overlapping changes before writing. Preserves untouched bytes and permission bits. Content is literal: include the desired line endings and final newline. Insert at total_lines+1 to append. Create never overwrites an existing file and requires an existing parent directory.",
 		promptSnippet:
 			"Apply revision-checked line edits or create a new text file",
 		promptGuidelines: [

@@ -50,6 +50,21 @@ await test("Pi loads overrides and codemode receives raw structured file data", 
 			session.agent.state.tools.map((tool) => [tool.name, tool]),
 		);
 		assert.ok(tools.has("codemode"));
+		assert.ok(tools.has("find"));
+		assert.ok(tools.has("search"));
+		const find_definition = resourceLoader
+			.getExtensions()
+			.extensions.map((extension) => extension.tools.get("find")?.definition)
+			.find(Boolean);
+		assert.ok(find_definition?.renderCall);
+		const theme = { fg: (_color, value) => value, bold: (value) => value };
+		for (const width of [30, 100]) {
+			const rendered = find_definition
+				.renderCall({ query: "-special.txt", root: cwd }, theme, {})
+				.render(width)
+				.join("\n");
+			assert.ok(rendered.includes("-special.txt"));
+		}
 		let call_count = 0;
 		const call = (name, args) => {
 			const tool = tools.get(name);
@@ -151,6 +166,96 @@ await test("Pi loads overrides and codemode receives raw structured file data", 
 				(item) => item.type === "text" && item.text.includes("read_too_large"),
 			),
 		);
+
+		await writeFile(join(cwd, ".gitignore"), "ignored.txt\n");
+		await writeFile(join(cwd, "ignored.txt"), "hit λ\n");
+		const search_source = "#Thing: {\r\nhit λ\r\nhit λ\r\n";
+		await writeFile(join(cwd, "-special.txt"), search_source);
+		const found = await call("find", { query: "-special.txt" });
+		assert.equal(found.structuredContent.kind, "found");
+		assert.equal(
+			found.structuredContent.matches[0].path,
+			join(cwd, "-special.txt"),
+		);
+		const globbed = await call("find", { query: "*.txt", mode: "glob" });
+		assert.equal(globbed.structuredContent.matches.length, 1);
+		const literal = await call("search", {
+			query: "#Thing: {",
+			include: ["*.txt"],
+			context: 1,
+		});
+		assert.equal(literal.structuredContent.kind, "searched");
+		assert.equal(
+			literal.structuredContent.matches[0].content,
+			"#Thing: {\r\nhit λ\r\n",
+		);
+		assert.equal(literal.structuredContent.complete, true);
+		const searched = await call("codemode", {
+			code: 'const f = await tools.find({query:"-special.txt"}); const s = await tools.search({query:"#Thing: {",include:["*.txt"]}); if(f.kind!=="found" || s.kind!=="searched" || s.matches[0].content!=="#Thing: {\\r\\n") throw Error("discovery shape"); text({line:s.matches[0].line,revision:s.matches[0].revision});',
+		});
+		assert.ok(!searched.isError, JSON.stringify(searched));
+		assert.ok(
+			searched.content.some(
+				(item) => item.type === "text" && item.text.includes('"line":1'),
+			),
+		);
+		const first = await call("search", {
+			query: "hit λ",
+			include: ["*.txt"],
+			limit: 1,
+		});
+		assert.equal(first.structuredContent.complete, false);
+		assert.equal(first.structuredContent.matches[0].line, 2);
+		const second = await call("search", {
+			query: "hit λ",
+			include: ["*.txt"],
+			limit: 1,
+			cursor: first.structuredContent.next_cursor,
+		});
+		assert.equal(second.structuredContent.matches[0].line, 3);
+		assert.equal(second.structuredContent.complete, true);
+		const match = first.structuredContent.matches[0];
+		const search_edit = {
+			operation: "edit",
+			path: match.path,
+			revision: match.revision,
+			changes: [
+				{
+					operation: "replace",
+					start_line: match.line,
+					end_line: match.line,
+					content: "changed λ\r\n",
+				},
+			],
+		};
+		assert.equal(
+			(await call("edit", search_edit)).structuredContent.kind,
+			"edited",
+		);
+		assert.equal(
+			await readFile(match.path, "utf8"),
+			"#Thing: {\r\nchanged λ\r\nhit λ\r\n",
+		);
+		const stale_search = await call("search", {
+			query: "hit λ",
+			include: ["*.txt"],
+			cursor: first.structuredContent.next_cursor,
+		});
+		assert.equal(stale_search.isError, true);
+		assert.equal(stale_search.structuredContent.error, "stale_cursor");
+		assert.equal(
+			(await call("edit", search_edit)).structuredContent.error,
+			"stale_revision",
+		);
+		const empty = await call("search", {
+			query: "no-such-content",
+			include: ["*.txt"],
+		});
+		assert.equal(empty.isError, false);
+		assert.deepEqual(empty.structuredContent.matches, []);
+		assert.equal(empty.structuredContent.complete, true);
+		const invalid_regex = await call("search", { query: "{", mode: "regex" });
+		assert.equal(invalid_regex.structuredContent.error, "invalid_regex");
 
 		await writeFile(join(cwd, "large.txt"), "line\n".repeat(20_000));
 		const window = await call("read", { path: "large.txt", limit: 1000 });
