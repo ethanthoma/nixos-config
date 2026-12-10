@@ -24,22 +24,11 @@
               'this.listContainer.addChild(new Text(isSelected ? theme.bg("selectedBg", line) : line, 0, 0));'
         '';
       });
-      matterstateCloudConfig = "${config.xdg.configHome}/gcloud-matterstate";
-      matterstateGcloud =
-        pkgs.runCommand "gcloud-matterstate" { nativeBuildInputs = [ pkgs.makeWrapper ]; }
-          ''
-            mkdir -p "$out/bin"
-            makeWrapper ${pkgs.google-cloud-sdk}/bin/gcloud "$out/bin/gcloud-matterstate" \
-              --unset GOOGLE_APPLICATION_CREDENTIALS \
-              --set CLOUDSDK_CONFIG ${lib.escapeShellArg matterstateCloudConfig} \
-              --set CLOUDSDK_CORE_PROJECT ultimate-rig-515507-e9
-          '';
     in
     {
       imports = [ self.homeManagerModules.pi-settings ];
       home.packages = [
         piPackage
-        matterstateGcloud
         piFiles
       ];
 
