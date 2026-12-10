@@ -5,7 +5,9 @@
 !Cargo.lock
 !README.md
 !index.ts
+!monitor.ts
 !integration.test.mjs
+!monitor.integration.test.mjs
 !biome.json
 !sgconfig.yml
 !src/*.rs

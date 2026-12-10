@@ -1,6 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
-  "files": { "includes": ["index.ts", "integration.test.mjs"] },
+  "files": { "includes": ["*.ts", "*.mjs"] },
   "formatter": { "indentStyle": "tab" },
   "linter": { "enabled": true, "rules": { "recommended": true } },
   "assist": { "actions": { "source": { "organizeImports": "on" } } }

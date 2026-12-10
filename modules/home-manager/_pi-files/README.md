@@ -1,15 +1,81 @@
 # Revision-aware Pi file tools
 
 This extension replaces Pi's text `read`, `edit`, and `find` tools and adds
-`search`. File operations run in Rust. The TypeScript adapter registers their
-schemas, serializes mutations with Pi's file queue, and keeps structured data
-separate from model-facing display. Pi's built-in image reader remains available
-through `read`.
+`search`. A separate `monitor` extension runs commands with completion-triggered
+wakeups. Rust handles file operations and command supervision. The TypeScript
+adapters register schemas, serialize file mutations with Pi's queue, deliver
+completion events, and keep structured data separate from model-facing display.
+Pi's built-in image reader remains available through `read`.
 
 ## Use
 
 Home Manager installs the binary and extension for `pi`. After activation, use
 `/reload` in existing Pi sessions.
+
+### Monitor commands
+
+```javascript
+const job = await tools.monitor({
+  operation: "run",
+  command: "cargo test",
+  yield_ms: 0,
+  timeout_seconds: 600,
+});
+text(job);
+```
+
+`yield_ms: 0` hands off immediately. The default foreground grace period is 1000
+ms, configurable up to 10,000 ms. Commands that finish within that period return
+directly without a notification. Otherwise, `state: "running"` and an ID
+identify the original command, which continues without restarting. Do
+independent work or end the turn instead of polling.
+
+Handed-off completions arrive as `monitor-completion` follow-up messages. Pi
+starts a turn when idle or queues delivery after the agent's current work.
+Nearby completions are batched within 24 KiB. Previews are bounded, explicitly
+truncated, and treated as untrusted data. States are `exited` (inspect
+`exit_code` and `signal`), `cancelled`, `timed_out`, `output_limit`, and
+`failed`.
+
+```javascript
+text(await tools.monitor({ operation: "status" })); // List owned monitors.
+text(await tools.monitor({ operation: "status", id: job.id }));
+const log = await tools.monitor({ operation: "read", id: job.id, offset: 0 });
+text(log); // Continue from log.next_offset if needed.
+// await tools.monitor({ operation: "cancel", id: job.id });
+// await tools.monitor({ operation: "forget", id: job.id });
+```
+
+Reads return at most 4096 raw bytes. Offsets are byte positions, not line
+numbers. `eof` refers to the observed file size, which can grow while `running`
+is true. `lossy` reports invalid UTF-8 or a window that splits a character.
+`log_path` retains the raw combined stdout/stderr bytes. Ordering is preserved
+within each stream, not guaranteed between streams. Completed results include a
+1024-byte tail preview and its byte offset.
+
+The session owns at most eight running commands and 32 retained records. Forget
+a completed monitor to delete its log and free a record. Private logs are capped
+at 8 MiB. Exceeding the cap stops the command and reports `output_limit` with
+`log_complete: false`, not silent truncation. The timeout defaults to 600
+seconds and allows at most 86,400. Commands are limited to 8192 UTF-8 bytes and
+run in the packaged Bash with inherited environment and optional cwd. They have
+no interactive stdin or terminal.
+
+The supervisor is isolated from Pi's terminal signals. Cancellation sends
+SIGTERM to the command's process group, then SIGKILL after 500 ms if needed.
+Descendants are stopped when their leader exits too. Keep services in the
+foreground, for example `exec server`, rather than starting them with `&`. The
+leader is not reaped until group signalling finishes, preventing pid reuse from
+targeting an unrelated group. Losing the supervisor's control pipe also cancels
+the command.
+
+Normal shutdown, reload, and session replacement cancel owned commands, suppress
+wakeups, and remove the private log directory. IDs and logs do not survive these
+operations. A crash can leave a private temporary directory. Cancellation cannot
+undo writes, and process groups cannot contain descendants that deliberately
+escape them or become privileged and refuse the supervisor's signals. This
+version monitors completion, not server readiness or watch-mode output
+transitions.
 
 ### Find files and search content
 
@@ -199,7 +265,13 @@ codemode structured results, checks error propagation and pagination, and
 verifies image attachments. It also exercises structured filename/content search
 through codemode, ignored files, literal braces, pagination, search-to-edit
 revisions, stale cursors, and the filename call renderer at narrow and wide
-terminal widths. It uses an in-memory session and makes no model requests.
+terminal widths. The monitor SDK test checks single execution, foreground and
+background delivery, codemode results, byte-cursor logs, binary decoding,
+ownership, concurrency limits, cancellation, and shutdown cleanup. It captures
+wakeup requests at Pi's runtime boundary, including follow-up delivery and turn
+triggering, without making model requests. Rust monitor tests cover group
+cleanup, SIGTERM-resistant descendants, timeout, exit status, private log
+permissions, and the exact output quota.
 
 The bounded slice-reference test explores replacement and insertion coordinates
 across empty, Unicode, CRLF, trailing-newline, and unterminated content. File

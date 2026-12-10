@@ -36,6 +36,7 @@
         "pi/AGENTS.md".source = ./AGENTS.md;
         "pi/extensions/pi-goal".source = inputs.pi-goal;
         "pi/extensions/pi-files.ts".source = "${piFiles}/share/pi-files/index.ts";
+        "pi/extensions/pi-monitor.ts".source = "${piFiles}/share/pi-files/monitor.ts";
         "pi/models.json".text = builtins.toJSON {
           providers.google-vertex.modelOverrides."gemini-4-neon" = {
             contextWindow = 256000;

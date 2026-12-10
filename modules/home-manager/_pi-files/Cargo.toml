@@ -3,6 +3,10 @@ name = "pi-files"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "pi-monitor"
+path = "src/monitor.rs"
+
 [dependencies]
 globset = "0.4"
 ignore = "0.4"
