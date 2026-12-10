@@ -29,7 +29,7 @@ await test("Pi loads overrides and codemode receives raw structured file data", 
 			settingsManager,
 			additionalExtensionPaths: [
 				process.env.PI_FILES_EXTENSION ??
-					new URL("index.ts", import.meta.url).pathname,
+					new URL("index.js", import.meta.url).pathname,
 			],
 			extensionFactories: [createCodemodeExtension({ mode: "on" })],
 			noSkills: true,

@@ -1,15 +1,15 @@
-import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import {
 	createReadTool,
-	type ExtensionAPI,
 	withFileMutationQueue,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { type Static, Type } from "typebox";
+import { Type } from "typebox";
+import { Worker } from "./worker.js";
 
 const binary = process.env.PI_FILES_BIN ?? "@piFiles@/bin/pi-files";
+const worker = new Worker(binary);
 const line = Type.Integer({ minimum: 1 });
 const failure_schema = Type.Object({
 	kind: Type.Literal("error"),
@@ -103,16 +103,13 @@ const discovery_parameters = {
 	limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
 	cursor: Type.Optional(Type.String({ maxLength: 256 })),
 };
-const response_schema = Type.Union([
-	text_schema,
-	edited_schema,
-	found_schema,
-	searched_schema,
-	failure_schema,
-]);
-type Response = Static<typeof response_schema>;
 
-function absolute_path(cwd: string, path: string): string {
+/**
+ * @param {string} cwd
+ * @param {string} path
+ * @returns {string}
+ */
+function absolute_path(cwd, path) {
 	const unprefixed = path.startsWith("@") ? path.slice(1) : path;
 	return resolve(
 		cwd,
@@ -122,59 +119,22 @@ function absolute_path(cwd: string, path: string): string {
 	);
 }
 
-async function request(
-	payload: object,
-	cwd: string,
-	signal?: AbortSignal,
-): Promise<Response> {
-	const input = JSON.stringify(payload);
-	if (Buffer.byteLength(input) > 32 * 1024 * 1024) {
-		throw new Error("pi-files request exceeds 32 MiB");
-	}
-	return new Promise((accept, reject) => {
-		const child = spawn(binary, [], {
-			cwd,
-			stdio: ["pipe", "pipe", "pipe"],
-			signal: AbortSignal.any(
-				[signal, AbortSignal.timeout(30_000)].filter(
-					(value): value is AbortSignal => value !== undefined,
-				),
-			),
-		});
-		const output: Buffer[] = [];
-		let output_bytes = 0;
-		let diagnostic = "";
-		child.on("error", reject);
-		child.stdin.on("error", reject);
-		child.stdout.on("data", (chunk: Buffer) => {
-			output_bytes += chunk.length;
-			if (output_bytes > 512 * 1024) {
-				child.kill();
-				reject(new Error("pi-files response exceeds 512 KiB"));
-				return;
-			}
-			output.push(chunk);
-		});
-		child.stderr.on("data", (chunk: Buffer) => {
-			diagnostic = (diagnostic + chunk.toString()).slice(-8192);
-		});
-		child.on("close", (code) => {
-			if (code !== 0) {
-				reject(new Error(`pi-files exited ${code}: ${diagnostic}`));
-				return;
-			}
-			try {
-				accept(JSON.parse(Buffer.concat(output).toString()) as Response);
-			} catch (error) {
-				reject(error);
-			}
-		});
-		child.stdin.end(input);
-	});
+/**
+ * @param {object} payload
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<any>}
+ */
+async function request(payload, signal) {
+	const reply = await worker.call(payload, { signal });
+	return reply.response;
 }
 
-function tool_result(data: Response, numbered = true) {
-	let text: string;
+/**
+ * @param {any} data
+ * @param {boolean} [numbered]
+ */
+function tool_result(data, numbered = true) {
+	let text = "";
 	switch (data.kind) {
 		case "error":
 			text = `${data.error}: ${data.message}`;
@@ -184,7 +144,10 @@ function tool_result(data: Response, numbered = true) {
 				numbered && data.content.length > 0
 					? data.content
 							.split(/(?<=\n)/)
-							.map((value, index) => `${data.start_line + index} | ${value}`)
+							.map(
+								(/** @type {string} */ value, /** @type {number} */ index) =>
+									`${data.start_line + index} | ${value}`,
+							)
 							.join("")
 					: data.content;
 			const range =
@@ -196,21 +159,22 @@ function tool_result(data: Response, numbered = true) {
 			text = `${data.path}\nrevision: ${data.revision}\n${data.changed ? "Applied" : "Unchanged"}\n${data.diff}${data.diff_complete ? "" : "\nDiff preview truncated. Read the changed ranges to inspect the result."}`;
 			break;
 		case "found":
-			text = `${data.root}\ncomplete: ${data.complete}, next_cursor: ${data.next_cursor}\n${data.matches.map((match) => `${match.path} [${match.match_kind}, score: ${match.score}]`).join("\n")}`;
+			text = `${data.root}\ncomplete: ${data.complete}, next_cursor: ${data.next_cursor}\n${data.matches.map((/** @type {any} */ match) => `${match.path} [${match.match_kind}, score: ${match.score}]`).join("\n")}`;
 			break;
 		case "searched":
-			text = `${data.root}\ncomplete: ${data.complete}, next_cursor: ${data.next_cursor}\nskipped binary: ${data.skipped.binary}, oversized: ${data.skipped.oversized}\n\n${data.matches.map((match) => `${match.path}:${match.line}\nrevision: ${match.revision}\nlines: ${match.start_line}-${match.end_line}\n${match.content}`).join("\n\n")}`;
+			text = `${data.root}\ncomplete: ${data.complete}, next_cursor: ${data.next_cursor}\nskipped binary: ${data.skipped.binary}, oversized: ${data.skipped.oversized}\n\n${data.matches.map((/** @type {any} */ match) => `${match.path}:${match.line}\nrevision: ${match.revision}\nlines: ${match.start_line}-${match.end_line}\n${match.content}`).join("\n\n")}`;
 			break;
 	}
 	return {
-		content: [{ type: "text" as const, text }],
+		content: [{ type: /** @type {"text"} */ ("text"), text }],
 		details: data,
 		structuredContent: data,
 		isError: data.kind === "error",
 	};
 }
 
-export default function register(pi: ExtensionAPI): void {
+/** @param {import("@earendil-works/pi-coding-agent").ExtensionAPI} pi */
+export default function register(pi) {
 	pi.registerTool({
 		name: "find",
 		label: "Find",
@@ -249,7 +213,6 @@ export default function register(pi: ExtensionAPI): void {
 							hidden,
 						},
 					},
-					context.cwd,
 					signal,
 				),
 			);
@@ -291,7 +254,6 @@ export default function register(pi: ExtensionAPI): void {
 							hidden,
 						},
 					},
-					context.cwd,
 					signal,
 				),
 			);
@@ -349,11 +311,7 @@ export default function register(pi: ExtensionAPI): void {
 				};
 			}
 			return tool_result(
-				await request(
-					{ ...params, operation: "read", path },
-					context.cwd,
-					signal,
-				),
+				await request({ ...params, operation: "read", path }, signal),
 				params.mode !== "complete",
 			);
 		},
@@ -399,9 +357,7 @@ export default function register(pi: ExtensionAPI): void {
 			const path = absolute_path(context.cwd, params.path);
 			return withFileMutationQueue(path, async () => {
 				signal?.throwIfAborted();
-				return tool_result(
-					await request({ ...params, path }, context.cwd, signal),
-				);
+				return tool_result(await request({ ...params, path }, signal));
 			});
 		},
 	});

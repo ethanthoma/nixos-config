@@ -5,11 +5,76 @@ use neo_frizbee::{CaseMatching, Config, Matcher, UnicodeMatching};
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::ffi::CString;
 use std::fs::{File, Metadata};
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+
+const CACHE_ROOTS_MAX: usize = 8;
+
+struct InotifyGuard {
+    fd: i32,
+}
+
+impl InotifyGuard {
+    fn new(directories: &[PathBuf]) -> Option<Self> {
+        // SAFETY: Linux inotify_init1 with valid flags returns a new fd or -1.
+        let fd = unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        let guard = Self { fd };
+        let mask = libc::IN_MODIFY
+            | libc::IN_ATTRIB
+            | libc::IN_MOVED_FROM
+            | libc::IN_MOVED_TO
+            | libc::IN_CREATE
+            | libc::IN_DELETE
+            | libc::IN_DELETE_SELF
+            | libc::IN_MOVE_SELF;
+        for dir in directories {
+            let Ok(path) = CString::new(dir.as_os_str().as_bytes()) else {
+                return None;
+            };
+            // SAFETY: fd is valid and path is a NUL-terminated C string.
+            if unsafe { libc::inotify_add_watch(guard.fd, path.as_ptr(), mask) } < 0 {
+                return None;
+            }
+        }
+        Some(guard)
+    }
+
+    fn is_clean(&self) -> bool {
+        let mut buffer = [0_u8; 64];
+        // SAFETY: fd is valid and non-blocking; buffer is writable for 64 bytes.
+        let read = unsafe { libc::read(self.fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+        read < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+    }
+}
+
+impl Drop for InotifyGuard {
+    fn drop(&mut self) {
+        // SAFETY: fd is owned exclusively by this InotifyGuard.
+        unsafe {
+            libc::close(self.fd);
+        }
+    }
+}
+
+struct CachedWalk {
+    files: Vec<Entry>,
+    guard: InotifyGuard,
+}
+
+thread_local! {
+    static WALK_CACHE: RefCell<HashMap<(PathBuf, bool), CachedWalk>> =
+        RefCell::new(HashMap::new());
+}
 
 const ENTRIES_MAX: usize = 100_000;
 const PAGE_FILES_BYTES_MAX: u64 = 128 * 1024 * 1024;
@@ -130,6 +195,7 @@ pub(crate) struct ContentMatch {
     pub content: String,
 }
 
+#[derive(Clone)]
 struct Entry {
     path: PathBuf,
     relative: String,
@@ -186,48 +252,90 @@ fn inventory(scope: &Scope, identity: &[u8]) -> Result<Inventory> {
     }
     let include = globs(&scope.include)?;
     let exclude = globs(&scope.exclude)?;
-    let mut builder = WalkBuilder::new(&root);
-    builder
-        .hidden(!scope.hidden)
-        .follow_links(false)
-        .require_git(false)
-        .git_global(false)
-        .filter_entry(|entry| entry.file_name() != ".git");
-    let mut files = Vec::new();
-    for (index, entry) in builder.build().enumerate() {
-        if index >= ENTRIES_MAX {
-            return Err(Failure::new(
-                "scope_too_large",
-                "Traversal exceeds 100000 entries. Narrow root.",
-            ));
+    let cache_key = (root.clone(), scope.hidden);
+    let all_files = WALK_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(entry) = cache.get(&cache_key)
+            && entry.guard.is_clean()
+        {
+            return Some(entry.files.clone());
         }
-        let entry = entry.map_err(|error| Failure::new("discovery_failed", error.to_string()))?;
-        if let Some(error) = entry.error() {
-            return Err(Failure::new("discovery_failed", error.to_string()));
+        cache.remove(&cache_key);
+        None
+    });
+    let all_files = match all_files {
+        Some(files) => files,
+        None => {
+            let mut builder = WalkBuilder::new(&root);
+            builder
+                .hidden(!scope.hidden)
+                .follow_links(false)
+                .require_git(false)
+                .git_global(false)
+                .filter_entry(|entry| entry.file_name() != ".git");
+            let mut walked = Vec::new();
+            let mut directories = Vec::new();
+            for (index, entry) in builder.build().enumerate() {
+                if index >= ENTRIES_MAX {
+                    return Err(Failure::new(
+                        "scope_too_large",
+                        "Traversal exceeds 100000 entries. Narrow root.",
+                    ));
+                }
+                let entry =
+                    entry.map_err(|error| Failure::new("discovery_failed", error.to_string()))?;
+                if let Some(error) = entry.error() {
+                    return Err(Failure::new("discovery_failed", error.to_string()));
+                }
+                if entry.file_type().is_some_and(|kind| kind.is_dir()) {
+                    directories.push(entry.path().to_owned());
+                    continue;
+                }
+                if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+                    continue;
+                }
+                let relative = entry
+                    .path()
+                    .strip_prefix(&root)
+                    .map_err(|error| Failure::new("invalid_path", error.to_string()))?;
+                let relative = relative.to_str().ok_or_else(|| {
+                    Failure::new("unsupported_path", "A discovered path is not valid UTF-8")
+                })?;
+                let metadata = entry
+                    .metadata()
+                    .map_err(|error| Failure::new("discovery_failed", error.to_string()))?;
+                walked.push(Entry {
+                    path: entry.path().to_owned(),
+                    relative: relative.to_owned(),
+                    metadata,
+                });
+            }
+            walked.sort_by(|first, second| first.relative.cmp(&second.relative));
+            if let Some(guard) = InotifyGuard::new(&directories) {
+                WALK_CACHE.with(|cache| {
+                    let mut cache = cache.borrow_mut();
+                    if cache.len() >= CACHE_ROOTS_MAX {
+                        cache.clear();
+                    }
+                    cache.insert(
+                        cache_key,
+                        CachedWalk {
+                            files: walked.clone(),
+                            guard,
+                        },
+                    );
+                });
+            }
+            walked
         }
-        if !entry.file_type().is_some_and(|kind| kind.is_file()) {
-            continue;
-        }
-        let relative = entry
-            .path()
-            .strip_prefix(&root)
-            .map_err(|error| Failure::new("invalid_path", error.to_string()))?;
-        let relative = relative.to_str().ok_or_else(|| {
-            Failure::new("unsupported_path", "A discovered path is not valid UTF-8")
-        })?;
-        if (!include.is_empty() && !include.is_match(relative)) || exclude.is_match(relative) {
-            continue;
-        }
-        let metadata = entry
-            .metadata()
-            .map_err(|error| Failure::new("discovery_failed", error.to_string()))?;
-        files.push(Entry {
-            path: entry.path().to_owned(),
-            relative: relative.to_owned(),
-            metadata,
-        });
-    }
-    files.sort_by(|first, second| first.relative.cmp(&second.relative));
+    };
+    let files: Vec<Entry> = all_files
+        .into_iter()
+        .filter(|entry| {
+            (include.is_empty() || include.is_match(&entry.relative))
+                && !exclude.is_match(&entry.relative)
+        })
+        .collect();
     let mut digest = Sha256::new();
     digest.update(b"pi-files-discovery\0");
     digest.update(root.as_os_str().as_encoded_bytes());

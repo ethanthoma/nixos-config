@@ -8,6 +8,7 @@ name = "pi-monitor"
 path = "src/monitor.rs"
 
 [dependencies]
+aho-corasick = "1"
 globset = "0.4"
 ignore = "0.4"
 libc = "0.2"

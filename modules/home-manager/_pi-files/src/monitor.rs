@@ -20,7 +20,89 @@ use types::{Completion, Condition, Event, EventKind, Outcome, Stream};
 const LOG_BYTES_MAX: u64 = 8 * 1024 * 1024;
 const STOP_GRACE: Duration = Duration::from_millis(500);
 
+#[derive(Deserialize)]
+struct ServeEnvelope {
+    id: u64,
+    request: Control,
+}
+
+fn serve() -> io::Result<()> {
+    let mut reader = BufReader::new(io::stdin().lock());
+    let mut stdout = io::stdout().lock();
+    let mut line = Vec::new();
+    let mut _lease: Option<File> = None;
+    loop {
+        line.clear();
+        let read = reader.by_ref().take(65_537).read_until(b'\n', &mut line)?;
+        if read == 0 {
+            break;
+        }
+        let reply = if read > 65_536 || line.last() != Some(&b'\n') {
+            serde_json::json!({"id": 0, "ok": false, "error": "Expected a JSON request line within 64 KiB"})
+        } else {
+            match serde_json::from_slice::<ServeEnvelope>(&line) {
+                Ok(envelope) => {
+                    let result =
+                        (|| -> io::Result<serde_json::Value> {
+                            match envelope.request {
+                                Control::Run(request) => serde_json::to_value(supervise(request)?)
+                                    .map_err(io::Error::other),
+                                Control::Reserve(request) => Ok(serde_json::json!({
+                                    "kind": "reserved",
+                                    "directory": store::reserve(request)?
+                                })),
+                                Control::Inspect { directory } => {
+                                    serde_json::to_value(store::inspect(&directory)?)
+                                        .map_err(io::Error::other)
+                                }
+                                Control::Prune { root, before_ms } => Ok(serde_json::json!({
+                                    "kind": "pruned",
+                                    "count": store::prune(&root, before_ms)?
+                                })),
+                                Control::Forget { root, directory } => {
+                                    store::forget(&root, &directory)?;
+                                    Ok(serde_json::json!({"kind": "forgotten"}))
+                                }
+                                Control::Lease { path } => {
+                                    store::directory(path.parent().ok_or_else(|| {
+                                        io::Error::other("Missing lease parent")
+                                    })?)?;
+                                    let file = store::private_file(&path)?;
+                                    file.try_lock().map_err(io::Error::other)?;
+                                    _lease = Some(file);
+                                    Ok(serde_json::json!({"kind": "leased"}))
+                                }
+                            }
+                        })();
+                    match result {
+                        Ok(value) => {
+                            serde_json::json!({"id": envelope.id, "ok": true, "value": value})
+                        }
+                        Err(error) => {
+                            serde_json::json!({"id": envelope.id, "ok": false, "error": error.to_string()})
+                        }
+                    }
+                }
+                Err(error) => {
+                    serde_json::json!({"id": 0, "ok": false, "error": error.to_string()})
+                }
+            }
+        };
+        serde_json::to_writer(&mut stdout, &reply)?;
+        stdout.write_all(b"\n")?;
+        stdout.flush()?;
+    }
+    Ok(())
+}
+
 fn main() {
+    if std::env::args().any(|arg| arg == "--serve") {
+        if let Err(error) = serve() {
+            eprintln!("Monitor: serve failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if let Err(error) = start()
         && let Err(publication) =
             serde_json::to_writer(io::stdout().lock(), &Completion::failed(error.to_string()))

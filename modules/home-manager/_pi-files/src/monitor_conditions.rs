@@ -1,5 +1,6 @@
 use crate::types::{Condition, ConditionKind, Event, EventKind, Mode, Stream};
-use regex::bytes::{Regex, RegexBuilder};
+use aho_corasick::AhoCorasick;
+use regex::bytes::{Regex, RegexBuilder, RegexSet, RegexSetBuilder};
 use std::collections::HashSet;
 use std::io;
 
@@ -24,6 +25,8 @@ pub struct Engine {
     inputs: [Input; 2],
     tail_bytes: usize,
     has_regex: bool,
+    literal_set: Option<AhoCorasick>,
+    regex_set: Option<RegexSet>,
 }
 
 impl Engine {
@@ -97,11 +100,48 @@ impl Engine {
         let has_regex = rules
             .iter()
             .any(|rule| rule.specification.mode == Mode::Regex);
+        let literal_patterns: Vec<&str> = rules
+            .iter()
+            .filter(|rule| rule.specification.mode == Mode::Literal)
+            .flat_map(|rule| {
+                std::iter::once(rule.specification.pattern.as_str())
+                    .chain(rule.specification.reset.as_deref())
+            })
+            .collect();
+        let literal_set = if literal_patterns.is_empty() {
+            None
+        } else {
+            Some(AhoCorasick::new(literal_patterns).map_err(io::Error::other)?)
+        };
+        let regex_patterns: Vec<&str> = rules
+            .iter()
+            .filter(|rule| rule.specification.mode == Mode::Regex)
+            .flat_map(|rule| {
+                std::iter::once(rule.specification.pattern.as_str())
+                    .chain(rule.specification.reset.as_deref())
+            })
+            .collect();
+        let regex_set = if regex_patterns.is_empty() {
+            None
+        } else {
+            Some(
+                RegexSetBuilder::new(regex_patterns)
+                    .multi_line(true)
+                    .crlf(true)
+                    .nest_limit(64)
+                    .size_limit(2 * 1024 * 1024)
+                    .dfa_size_limit(4 * 1024 * 1024)
+                    .build()
+                    .map_err(io::Error::other)?,
+            )
+        };
         Ok(Self {
             rules,
             inputs: [Input::default(), Input::default()],
             tail_bytes,
             has_regex,
+            literal_set,
+            regex_set,
         })
     }
 
@@ -114,6 +154,25 @@ impl Engine {
         log_offset: u64,
         events: &mut Vec<Event>,
     ) {
+        match mode {
+            Mode::Literal
+                if !self
+                    .literal_set
+                    .as_ref()
+                    .is_some_and(|set| set.is_match(bytes)) =>
+            {
+                return;
+            }
+            Mode::Regex
+                if !self
+                    .regex_set
+                    .as_ref()
+                    .is_some_and(|set| set.is_match(bytes)) =>
+            {
+                return;
+            }
+            _ => {}
+        }
         for rule in &mut self.rules {
             if rule.specification.mode != mode
                 || !matches!(rule.specification.stream, Stream::Either)

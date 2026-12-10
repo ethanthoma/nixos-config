@@ -1,17 +1,13 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { type FSWatcher, watch } from "node:fs";
+import { watch } from "node:fs";
 import * as fs from "node:fs/promises";
-import { Socket } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type {
-	ExtensionAPI,
-	ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
-import { type Static, Type } from "typebox";
+import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { Worker } from "./worker.js";
 
 const binary = process.env.PI_MONITOR_BIN ?? "@piFiles@/bin/pi-monitor";
 const shell = process.env.PI_MONITOR_SHELL ?? "@shell@";
@@ -269,34 +265,14 @@ const receipt_schema = Type.Object(
 	},
 	object_options,
 );
-type Receipt = Static<typeof receipt_schema>;
-type Request = Static<typeof request_schema>;
-type MonitorEvent = Static<typeof event_schema>;
-type Completion = Static<typeof completion_schema>;
-type Metadata = Static<typeof metadata_schema>;
-
-type Job = {
-	metadata: Metadata;
-	directory: string;
-	events: MonitorEvent[];
-	completion?: Completion;
-	foreground: boolean;
-	consumed: Set<number>;
-	watcher?: FSWatcher;
-	refresh?: Promise<void>;
-	changed: Promise<void>;
-	change: () => void;
-	retired: boolean;
-	fault?: string;
-};
-
-type Lease = { child: ChildProcessWithoutNullStreams; closed: Promise<void> };
-const error_message = (error: unknown): string =>
+/** @param {unknown} error */
+const error_message = (error) =>
 	error instanceof Error ? error.message : String(error);
-const missing = (error: unknown): boolean =>
+/** @param {unknown} error */
+const missing = (error) =>
 	error instanceof Error && "code" in error && error.code === "ENOENT";
-
-function encode(request: unknown): string {
+/** @param {unknown} request */
+function encode(request) {
 	const encoded = `${JSON.stringify(request)}\n`;
 	if (Buffer.byteLength(encoded) > 65_536)
 		throw new Error(
@@ -304,43 +280,8 @@ function encode(request: unknown): string {
 		);
 	return encoded;
 }
-
-async function core(request: unknown): Promise<unknown> {
-	const encoded = encode(request);
-	return new Promise((accept, reject) => {
-		const child = spawn(binary, [], {
-			stdio: "pipe",
-			signal: AbortSignal.timeout(5000),
-		});
-		const chunks: Buffer[] = [];
-		let bytes = 0;
-		child.stdout.on("data", (chunk: Buffer) => {
-			bytes += chunk.length;
-			if (bytes > 65_536) {
-				child.kill();
-				reject(new Error("Supervisor reply exceeds 64 KiB"));
-			} else chunks.push(chunk);
-		});
-		child.stderr.resume();
-		child.on("error", reject);
-		child.stdin.on("error", reject);
-		child.on("close", () => {
-			try {
-				const result: unknown = JSON.parse(
-					Buffer.concat(chunks).toString("utf8"),
-				);
-				if (Value.Check(completion_schema, result) && result.state === "failed")
-					reject(new Error(result.message ?? "Supervisor failed"));
-				else accept(result);
-			} catch (error) {
-				reject(error);
-			}
-		});
-		child.stdin.end(encoded);
-	});
-}
-
-async function bounded_json(path: string): Promise<unknown> {
+/** @param {string} path */
+async function bounded_json(path) {
 	const file = await fs.open(path, "r");
 	try {
 		const size = (await file.stat()).size;
@@ -352,25 +293,14 @@ async function bounded_json(path: string): Promise<unknown> {
 		await file.close();
 	}
 }
-
-async function log_window(
-	job: Job,
-	offset: number | undefined,
-	max_bytes: number,
-): Promise<{
-	offset: number;
-	next_offset: number;
-	log_bytes: number;
-	content: string;
-	lossy: boolean;
-	eof: boolean;
-}> {
-	let file: fs.FileHandle;
+/** @param {any} job @param {number | undefined} offset @param {number} max_bytes */
+async function log_window(job, offset, max_bytes) {
+	let file;
 	try {
 		file = await fs.open(join(job.directory, "output.log"), "r");
 	} catch (error) {
 		if (!missing(error)) throw error;
-		if (job.events.some((event) => event.kind === "started"))
+		if (job.events.some((/** @type {any} */ event) => event.kind === "started"))
 			throw new Error("monitor_log_missing: retained log disappeared");
 		if ((offset ?? 0) !== 0) throw new Error("invalid_offset: log is empty");
 		return {
@@ -403,52 +333,84 @@ async function log_window(
 		await file.close();
 	}
 }
-
-function response(value: unknown, isError = false) {
+/** @param {any} value @param {boolean} [isError] */
+/** @param {any} value @param {boolean} [isError] @returns {import('@earendil-works/pi-coding-agent').AgentToolResult<any>} */
+function response(value, isError = false) {
 	if (!Value.Check(output_schema, value))
 		throw new Error("Invalid structured monitor result");
 	const content = JSON.stringify(value);
 	if (Buffer.byteLength(content) > 32 * 1024)
 		throw new Error("monitor_result_too_large: use a smaller page");
 	return {
-		content: [{ type: "text" as const, text: content }],
+		content: [{ type: "text", text: content }],
 		details: value,
 		structuredContent: value,
 		isError,
 	};
 }
-
-export default function register_monitor(pi: ExtensionAPI): void {
-	const jobs = new Map<string, Job>();
-	const queued = new Map<string, number>();
-	let foreground_receipts: Receipt[] = [];
-	let context: ExtensionContext | undefined;
-	let owner: string | undefined;
-	let initialization: Promise<void> | undefined;
-	let lease: Lease | undefined;
-	let lifecycle: "open" | "closing" | "closed" | "lost" = "open";
-	let timer: ReturnType<typeof setInterval> | undefined;
-	let notification_timer: ReturnType<typeof setTimeout> | undefined;
-	let flushing: Promise<void> | undefined;
-	const inflight = new Set<Promise<unknown>>();
-
-	function report(error: unknown): void {
+/** @param {import("@earendil-works/pi-coding-agent").ExtensionAPI} pi */
+export default function register_monitor(pi) {
+	let leased = false;
+	const worker = new Worker(binary, {
+		max_request_bytes: 65_536,
+		on_close: () => {
+			if (lifecycle === "open" && leased) {
+				lifecycle = "lost";
+				for (const job of jobs.values()) job.watcher?.close();
+				if (timer) clearInterval(timer);
+				report(
+					new Error(
+						"Session ownership was lost. Reload Pi to recover the monitor.",
+					),
+				);
+			}
+		},
+	});
+	/** @param {object} request */
+	async function core(request) {
+		const reply = await worker.call(request, { timeout_ms: 5000 });
+		if (!reply.ok) throw new Error(reply.error ?? "Supervisor failed");
+		return reply.value;
+	}
+	/** @type {Map<string, any>} */
+	const jobs = new Map();
+	/** @type {Map<string, number>} */
+	const queued = new Map();
+	/** @type {any[]} */
+	let foreground_receipts = [];
+	/** @type {import('@earendil-works/pi-coding-agent').ExtensionContext | undefined} */
+	let context;
+	/** @type {string | undefined} */
+	let owner;
+	/** @type {Promise<void> | undefined} */
+	let initialization;
+	let lifecycle = "open";
+	/** @type {ReturnType<typeof setInterval> | undefined} */
+	let timer;
+	/** @type {ReturnType<typeof setTimeout> | undefined} */
+	let notification_timer;
+	/** @type {Promise<void> | undefined} */
+	let flushing;
+	/** @type {Set<Promise<any>>} */
+	const inflight = new Set();
+	/** @param {unknown} error */
+	function report(error) {
 		console.error(`Monitor: ${error_message(error)}`);
 	}
-
-	function acknowledge(job: Job, sequence: number): void {
+	/** @param {any} job @param {number} sequence */
+	function acknowledge(job, sequence) {
 		if (job.retired) return;
 		job.consumed.add(sequence);
 		queued.delete(`${job.metadata.id}:${sequence}`);
 	}
-
-	function history_acknowledgements(
-		ctx: ExtensionContext,
-	): Map<string, Set<number>> {
-		const result = new Map<string, Set<number>>();
-		let pending: Receipt[] = [];
-		const remember = (id: string, sequence: number): void => {
-			const sequences = result.get(id) ?? new Set<number>();
+	/** @param {import('@earendil-works/pi-coding-agent').ExtensionContext} ctx */
+	function history_acknowledgements(ctx) {
+		const result = new Map();
+		/** @type {any[]} */
+		let pending = [];
+		/** @param {string} id @param {number} sequence */
+		const remember = (id, sequence) => {
+			const sequences = result.get(id) ?? new Set();
 			sequences.add(sequence);
 			result.set(id, sequences);
 		};
@@ -489,7 +451,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 		}
 		return result;
 	}
-	function schedule_notifications(): void {
+	function schedule_notifications() {
 		if (lifecycle !== "open" || notification_timer || flushing) return;
 		notification_timer = setTimeout(() => {
 			notification_timer = undefined;
@@ -502,7 +464,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 							(job) =>
 								!job.foreground &&
 								job.events.some(
-									(event) =>
+									(/** @type {any} */ event) =>
 										event.kind !== "started" &&
 										!job.consumed.has(event.sequence) &&
 										!queued.has(`${job.metadata.id}:${event.sequence}`),
@@ -513,11 +475,11 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				});
 		}, 100);
 	}
-
-	function states(job: Job) {
-		return job.metadata.conditions.map((condition) => {
+	/** @param {any} job */
+	function states(job) {
+		return job.metadata.conditions.map((/** @type {any} */ condition) => {
 			const latest = job.events.findLast(
-				(event) => event.condition_id === condition.id,
+				(/** @type {any} */ event) => event.condition_id === condition.id,
 			);
 			return {
 				id: condition.id,
@@ -526,8 +488,8 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			};
 		});
 	}
-
-	function summary(job: Job) {
+	/** @param {any} job */
+	function summary(job) {
 		return {
 			id: job.metadata.id,
 			command_preview: job.metadata.command_preview,
@@ -536,7 +498,9 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				job.completion?.state ??
 				(job.fault
 					? "unavailable"
-					: job.events.some((event) => event.kind === "started")
+					: job.events.some(
+								(/** @type {any} */ event) => event.kind === "started",
+							)
 						? "running"
 						: "starting"),
 			...(job.fault && !job.completion ? { message: job.fault } : {}),
@@ -545,8 +509,8 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			last_sequence: job.events.length,
 		};
 	}
-
-	async function snapshot(job: Job) {
+	/** @param {any} job */
+	async function snapshot(job) {
 		const window = await log_window(job, undefined, 1024);
 		return {
 			...summary(job),
@@ -557,11 +521,10 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			preview_truncated: window.offset > 0,
 		};
 	}
-
-	async function flush_notifications(): Promise<void> {
+	async function flush_notifications() {
 		if (lifecycle !== "open") return;
-		const events: Record<string, unknown>[] = [];
-		const keys: string[] = [];
+		const events = [];
+		const keys = [];
 		for (const job of jobs.values()) {
 			if (job.foreground || job.retired) continue;
 			for (const event of job.events) {
@@ -614,8 +577,8 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			throw error;
 		}
 	}
-
-	async function refresh(job: Job, recover = false): Promise<void> {
+	/** @param {any} job @param {boolean} [recover] */
+	async function refresh(job, recover = false) {
 		if (job.retired) return;
 		if (job.refresh) return job.refresh;
 		const operation = (async () => {
@@ -633,14 +596,14 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			if (job.completion) return;
 			if (recover)
 				await core({ operation: "inspect", directory: job.directory });
-			let file: fs.FileHandle;
+			let file;
 			try {
 				file = await fs.open(join(job.directory, "events.jsonl"), "r");
 			} catch (error) {
 				if (missing(error)) return;
 				throw error;
 			}
-			let bytes: Buffer;
+			let bytes;
 			try {
 				const size = (await file.stat()).size;
 				if (size > 1024 * 1024)
@@ -658,7 +621,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				.split("\n")
 				.filter(Boolean);
 			const events = lines.map((line, index) => {
-				const event: unknown = JSON.parse(line);
+				const event = JSON.parse(line);
 				if (
 					!Value.Check(event_schema, event) ||
 					event.sequence !== index + 1 ||
@@ -672,9 +635,10 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			job.events = events;
 			if (recover) job.fault = undefined;
 			job.completion = events.findLast(
-				(event) => event.kind === "completed",
+				(/** @type {any} */ event) => event.kind === "completed",
 			)?.completion;
-			if (events.some((event) => event.kind !== "started")) job.change();
+			if (events.some((/** @type {any} */ event) => event.kind !== "started"))
+				job.change();
 			schedule_notifications();
 		})();
 		job.refresh = operation;
@@ -704,17 +668,14 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			job.refresh = undefined;
 		}
 	}
-
-	function attach(
-		metadata: Metadata,
-		directory: string,
-		foreground = false,
-	): Job {
+	/** @param {any} metadata @param {string} directory @param {boolean} [foreground] */
+	function attach(metadata, directory, foreground = false) {
 		let change = () => {};
-		const changed = new Promise<void>((accept) => {
-			change = accept;
+		const changed = new Promise((accept) => {
+			change = () => accept(undefined);
 		});
-		const job: Job = {
+		/** @type {any} */
+		const job = {
 			metadata,
 			directory,
 			events: [],
@@ -726,9 +687,15 @@ export default function register_monitor(pi: ExtensionAPI): void {
 		};
 		jobs.set(metadata.id, job);
 		try {
-			job.watcher = watch(directory, (_event, filename) => {
-				if (filename !== "output.log") void refresh(job).catch(report);
-			});
+			job.watcher = watch(
+				directory,
+				(
+					/** @type {string} */ _event,
+					/** @type {string | null} */ filename,
+				) => {
+					if (filename !== "output.log") void refresh(job).catch(report);
+				},
+			);
 			job.watcher.on("error", report);
 			job.watcher.unref();
 		} catch (error) {
@@ -736,87 +703,19 @@ export default function register_monitor(pi: ExtensionAPI): void {
 		}
 		return job;
 	}
-
-	async function acquire_lease(path: string): Promise<Lease> {
-		const child = spawn(binary, [], { stdio: "pipe", detached: true });
-		let finish = () => {};
-		let acquired = false;
-		const closed = new Promise<void>((accept) => {
-			finish = accept;
-		});
-		child.on("close", () => {
-			finish();
-			if (lifecycle === "open" && acquired) {
-				lifecycle = "lost";
-				for (const job of jobs.values()) job.watcher?.close();
-				if (timer) clearInterval(timer);
-				report(
-					new Error(
-						"Session ownership was lost. Reload Pi to recover the monitor.",
-					),
-				);
-			}
-		});
-		child.stderr.resume();
-		await new Promise<void>((accept, reject) => {
-			let output = "";
-			const timeout = setTimeout(() => {
-				child.kill();
-				reject(new Error("Monitor session lease timed out"));
-			}, 5000);
-			child.on("error", (error) => {
-				clearTimeout(timeout);
-				reject(error);
-			});
-			child.stdin.on("error", (error) => {
-				clearTimeout(timeout);
-				reject(error);
-			});
-			child.on("close", () => {
-				clearTimeout(timeout);
-				reject(
-					new Error(
-						"monitor_session_in_use: another controller owns this session, or the lease could not start",
-					),
-				);
-			});
-			child.stdout.on("data", (chunk: Buffer) => {
-				output += chunk.toString("utf8");
-				if (output.length > 4096) {
-					child.kill();
-					clearTimeout(timeout);
-					reject(new Error("Invalid session lease reply"));
-				}
-				if (output.includes("\n")) {
-					clearTimeout(timeout);
-					try {
-						const result: unknown = JSON.parse(output);
-						if (
-							!result ||
-							typeof result !== "object" ||
-							!("kind" in result) ||
-							result.kind !== "lease"
-						)
-							throw new Error(
-								"monitor_session_in_use: cannot acquire session lease",
-							);
-						acquired = true;
-						accept();
-					} catch (error) {
-						child.stdin.end();
-						reject(error);
-					}
-				}
-			});
-			child.stdin.write(encode({ operation: "lease", path }));
-		});
-		child.unref();
-		for (const stream of [child.stdin, child.stdout, child.stderr])
-			if (stream instanceof Socket) stream.unref();
-		return { child, closed };
+	/** @param {string} path */
+	async function acquire_lease(path) {
+		try {
+			const result = await core({ operation: "lease", path });
+			if (!result || typeof result !== "object" || result.kind !== "leased")
+				throw new Error("monitor_session_in_use: cannot acquire session lease");
+			leased = true;
+		} catch (error) {
+			throw new Error(`monitor_session_in_use: ${error_message(error)}`);
+		}
 	}
-
-	async function initialize(ctx: ExtensionContext): Promise<void> {
+	/** @param {import('@earendil-works/pi-coding-agent').ExtensionContext} ctx */
+	async function initialize(ctx) {
 		if (lifecycle !== "open")
 			throw new Error(`monitor_${lifecycle}: reload Pi to recover`);
 		const current_owner = createHash("sha256")
@@ -837,7 +736,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				await fs.chmod(state_root, 0o700);
 				const directory = join(state_root, current_owner);
 				await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-				lease = await acquire_lease(join(directory, "owner.lock"));
+				await acquire_lease(join(directory, "owner.lock"));
 				const seen = history_acknowledgements(ctx);
 				for (const entry of await fs.readdir(directory, {
 					withFileTypes: true,
@@ -845,7 +744,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 					if (!entry.isDirectory() || !Value.Check(id_schema, entry.name))
 						continue;
 					const path = join(directory, entry.name);
-					let metadata: unknown;
+					let metadata;
 					try {
 						metadata = await bounded_json(join(path, "metadata.json"));
 					} catch (error) {
@@ -888,8 +787,8 @@ export default function register_monitor(pi: ExtensionAPI): void {
 		}
 		await initialization;
 	}
-
-	async function cancel(job: Job): Promise<void> {
+	/** @param {any} job */
+	async function cancel(job) {
 		if (job.completion) return;
 		try {
 			const file = await fs.open(join(job.directory, "cancel"), "wx", 0o600);
@@ -914,8 +813,8 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				"monitor_cancel_pending: cancellation was recorded but the supervisor has not acknowledged it",
 			);
 	}
-
-	function retire(job: Job): void {
+	/** @param {any} job */
+	function retire(job) {
 		job.retired = true;
 		foreground_receipts = foreground_receipts.filter(
 			(receipt) => receipt.id !== job.metadata.id,
@@ -925,13 +824,8 @@ export default function register_monitor(pi: ExtensionAPI): void {
 		for (const event of job.events)
 			queued.delete(`${job.metadata.id}:${event.sequence}`);
 	}
-
-	async function execute(
-		request: Request,
-		ctx: ExtensionContext,
-		signal: AbortSignal | undefined,
-		call_id: string,
-	): Promise<unknown> {
+	/** @param {any} request @param {import('@earendil-works/pi-coding-agent').ExtensionContext} ctx @param {AbortSignal | undefined} signal @param {string} call_id */
+	async function execute(request, ctx, signal, call_id) {
 		await initialize(ctx);
 		if (request.operation === "run") {
 			if (signal?.aborted)
@@ -945,7 +839,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 					message: "Eight commands are already running",
 				};
 			}
-			const metadata: Metadata = {
+			const metadata = {
 				format_version: 1,
 				id: randomUUID(),
 				owner: owner ?? "",
@@ -977,7 +871,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			)
 				throw new Error("Invalid supervisor reservation");
 			const job = attach(metadata, reservation.directory, true);
-			let grace_timer: ReturnType<typeof setTimeout> | undefined;
+			let grace_timer;
 			const abort = () => {
 				void cancel(job).catch(report);
 			};
@@ -999,14 +893,14 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				}
 				await Promise.race([
 					job.changed,
-					new Promise<void>((accept) => {
+					new Promise((accept) => {
 						grace_timer = setTimeout(accept, request.yield_ms ?? 1000);
 					}),
 				]);
 				await refresh(job);
 				const events = job.events
 					.filter(
-						(event) =>
+						(/** @type {any} */ event) =>
 							event.kind !== "started" && !job.consumed.has(event.sequence),
 					)
 					.slice(0, 8);
@@ -1014,7 +908,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				if (events.length) {
 					const receipt = {
 						id: job.metadata.id,
-						sequences: events.map((event) => event.sequence),
+						sequences: events.map((/** @type {any} */ event) => event.sequence),
 						call_id,
 					};
 					pi.appendEntry("pi-monitor-receipt", receipt);
@@ -1092,7 +986,10 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				};
 			case "events": {
 				const events = job.events
-					.filter((event) => event.sequence > (request.after_sequence ?? 0))
+					.filter(
+						(/** @type {any} */ event) =>
+							event.sequence > (request.after_sequence ?? 0),
+					)
 					.slice(0, request.limit ?? 8);
 				return {
 					kind: "events",
@@ -1124,7 +1021,6 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				return { kind: "forgotten", id: job.metadata.id };
 		}
 	}
-
 	pi.registerTool({
 		name: "monitor",
 		outputSchema: output_schema,
@@ -1169,7 +1065,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 				);
 			const operation = execute(parameters, ctx, signal, call_id);
 			inflight.add(operation);
-			let result: unknown;
+			let result;
 			try {
 				result = await operation;
 				return response(
@@ -1201,7 +1097,6 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			}
 		},
 	});
-
 	pi.on("session_start", async (_event, ctx) => {
 		try {
 			await initialize(ctx);
@@ -1209,7 +1104,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 			report(error);
 		}
 	});
-	pi.on("message_end", (event) => {
+	pi.on("message_end", (/** @type {any} */ event) => {
 		if (event.message.role === "toolResult") {
 			const message = event.message;
 			foreground_receipts = foreground_receipts.filter((receipt) => {
@@ -1261,9 +1156,7 @@ export default function register_monitor(pi: ExtensionAPI): void {
 		if (timer) clearInterval(timer);
 		for (const job of jobs.values()) job.watcher?.close();
 		if (flushing) await flushing;
-
-		lease?.child.stdin.end();
-		if (lease) await lease.closed;
+		await worker.close();
 		lifecycle = "closed";
 	});
 }

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, Metadata};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, chown};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -14,7 +14,80 @@ const REQUEST_BYTES_MAX: u64 = 2 * FILE_BYTES_MAX;
 const OUTPUT_BYTES_MAX: usize = 32 * 1024;
 const WINDOW_LINES_MAX: u32 = 1000;
 
+#[derive(Debug, Deserialize)]
+struct Envelope {
+    id: u64,
+    request: Request,
+}
+
+#[derive(Debug, Serialize)]
+struct Reply {
+    id: u64,
+    response: Response,
+}
+
+fn serve() {
+    let mut reader = BufReader::new(io::stdin().lock());
+    let mut stdout = io::stdout().lock();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let read = match reader
+            .by_ref()
+            .take(REQUEST_BYTES_MAX + 1)
+            .read_until(b'\n', &mut line)
+        {
+            Ok(0) => break,
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("pi-files: {error}");
+                std::process::exit(1);
+            }
+        };
+        if read as u64 > REQUEST_BYTES_MAX {
+            let reply = Reply {
+                id: 0,
+                response: Response::Error(Failure::new(
+                    "request_too_large",
+                    "Request exceeds 32 MiB",
+                )),
+            };
+            if serde_json::to_writer(&mut stdout, &reply).is_err()
+                || stdout.write_all(b"\n").is_err()
+                || stdout.flush().is_err()
+            {
+                std::process::exit(1);
+            }
+            std::process::exit(1);
+        }
+        let reply = match serde_json::from_slice::<Envelope>(&line) {
+            Ok(envelope) => Reply {
+                id: envelope.id,
+                response: match execute(envelope.request) {
+                    Ok(response) => response,
+                    Err(error) => Response::Error(error),
+                },
+            },
+            Err(error) => Reply {
+                id: 0,
+                response: Response::Error(Failure::new("invalid_request", error.to_string())),
+            },
+        };
+        if let Err(error) = serde_json::to_writer(&mut stdout, &reply)
+            .and_then(|()| stdout.write_all(b"\n").map_err(serde_json::Error::io))
+            .and_then(|()| stdout.flush().map_err(serde_json::Error::io))
+        {
+            eprintln!("pi-files: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
+    if std::env::args().any(|arg| arg == "--serve") {
+        serve();
+        return;
+    }
     let response = match read_request().and_then(execute) {
         Ok(response) => response,
         Err(error) => Response::Error(error),

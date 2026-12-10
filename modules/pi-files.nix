@@ -22,13 +22,13 @@
       checkCommands = ''
         cargo fmt --check
         cargo clippy --locked --offline --all-targets -- -D warnings
-        biome check ./*.ts ./*.mjs
+        biome check ./*.js ./*.mjs
         typecheck=$(mktemp -d)
-        cp ./*.ts "$typecheck/"
+        cp ./*.js "$typecheck/"
         ln -s ${pi}/lib/pi/node_modules "$typecheck/node_modules"
-        tsc --strict --noEmit --skipLibCheck --target es2023 --module preserve \
+        tsc --allowJs --checkJs --noEmit --skipLibCheck --target es2023 --module preserve \
           --moduleResolution bundler --types node \
-          --typeRoots "$typecheck/node_modules/@types" "$typecheck/"*.ts
+          --typeRoots "$typecheck/node_modules/@types" "$typecheck/"*.js
         rm -r "$typecheck"
         mdformat --check --wrap 80 README.md
         yamlfmt -lint sgconfig.yml rules rule-tests
@@ -45,8 +45,9 @@
             (source + /Cargo.lock)
             (source + /README.md)
             (source + /src)
-            (source + /index.ts)
-            (source + /monitor.ts)
+            (source + /index.js)
+            (source + /monitor.js)
+            (source + /worker.js)
             (source + /integration.test.mjs)
             (source + /monitor.integration.test.mjs)
             (source + /biome.json)
@@ -61,10 +62,10 @@
         preCheck = checkCommands;
         postInstall = ''
           mkdir -p "$out/share/pi-files"
-          cp index.ts monitor.ts "$out/share/pi-files/"
-          substituteInPlace "$out/share/pi-files/index.ts" "$out/share/pi-files/monitor.ts" \
+          cp index.js monitor.js worker.js "$out/share/pi-files/"
+          substituteInPlace "$out/share/pi-files/index.js" "$out/share/pi-files/monitor.js" \
             --replace-fail '@piFiles@' "$out"
-          substituteInPlace "$out/share/pi-files/monitor.ts" \
+          substituteInPlace "$out/share/pi-files/monitor.js" \
             --replace-fail '@shell@' '${pkgs.runtimeShell}'
         '';
         doInstallCheck = true;
@@ -72,8 +73,8 @@
           runHook preInstallCheck
           export HOME="$TMPDIR/home"
           mkdir -p "$HOME"
-          PI_PACKAGE=${pi} PI_FILES_EXTENSION="$out/share/pi-files/index.ts" \
-            PI_MONITOR_EXTENSION="$out/share/pi-files/monitor.ts" node --test ./*.test.mjs
+          PI_PACKAGE=${pi} PI_FILES_EXTENSION="$out/share/pi-files/index.js" \
+            PI_MONITOR_EXTENSION="$out/share/pi-files/monitor.js" node --test ./*.test.mjs
           runHook postInstallCheck
         '';
         meta.mainProgram = "pi-files";

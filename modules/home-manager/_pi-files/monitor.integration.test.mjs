@@ -43,7 +43,7 @@ await test("monitor transitions, durable recovery, ownership and bounded command
 			settingsManager,
 			additionalExtensionPaths: [
 				process.env.PI_MONITOR_EXTENSION ??
-					new URL("monitor.ts", import.meta.url).pathname,
+					new URL("monitor.js", import.meta.url).pathname,
 			],
 			extensionFactories: [createCodemodeExtension({ mode: "on" })],
 			noSkills: true,
@@ -515,7 +515,7 @@ setInterval(()=>{},1000);
 					PI_MONITOR_TEST_CWD: cwd,
 					PI_MONITOR_TEST_EXTENSION:
 						process.env.PI_MONITOR_EXTENSION ??
-						new URL("monitor.ts", import.meta.url).pathname,
+						new URL("monitor.js", import.meta.url).pathname,
 				},
 				stdio: ["ignore", "pipe", "inherit"],
 			},
@@ -568,7 +568,7 @@ setInterval(()=>{},1000);
 					PI_MONITOR_TEST_CWD: cwd,
 					PI_MONITOR_TEST_EXTENSION:
 						process.env.PI_MONITOR_EXTENSION ??
-						new URL("monitor.ts", import.meta.url).pathname,
+						new URL("monitor.js", import.meta.url).pathname,
 				},
 				stdio: ["ignore", "pipe", "inherit"],
 			},
