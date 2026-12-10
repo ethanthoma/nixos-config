@@ -1,0 +1,8 @@
+id: no-process-abort
+language: Rust
+severity: error
+message: Return a typed failure instead of aborting a file operation.
+files:
+  - src/**/*.rs
+rule:
+  pattern: std::process::abort()

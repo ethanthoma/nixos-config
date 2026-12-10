@@ -1,0 +1,14 @@
+*
+!*/
+!.gitignore
+!Cargo.toml
+!Cargo.lock
+!README.md
+!index.ts
+!integration.test.mjs
+!biome.json
+!sgconfig.yml
+!src/*.rs
+!rules/*.yml
+!rule-tests/*.yml
+/target/

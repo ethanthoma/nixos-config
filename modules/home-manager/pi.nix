@@ -9,6 +9,7 @@
     }:
     let
       system = pkgs.stdenv.hostPlatform.system;
+      piFiles = self.packages.${system}.pi-files;
       piPackage = inputs.pi.packages.${system}.default.overrideAttrs (old: {
         postInstall = (old.postInstall or "") + ''
           patch -p1 -d "$out/lib/pi/node_modules" < ${./patches/pi-ui.patch}
@@ -47,11 +48,13 @@
       home.packages = [
         piPackage
         matterstatePi
+        piFiles
       ];
 
       xdg.configFile = {
         "pi-matterstate/AGENTS.md".source = ./AGENTS.md;
         "pi-matterstate/extensions/pi-goal".source = inputs.pi-goal;
+        "pi-matterstate/extensions/pi-files.ts".source = "${piFiles}/share/pi-files/index.ts";
         "pi-matterstate/extensions/model-offering.js".text = ''
           // Replacing provider lists also limits /model, unlike enabledModels.
           export default function (pi) {
@@ -66,6 +69,7 @@
 
         "pi/AGENTS.md".source = ./AGENTS.md;
         "pi/extensions/pi-goal".source = inputs.pi-goal;
+        "pi/extensions/pi-files.ts".source = "${piFiles}/share/pi-files/index.ts";
         "pi/models.json".text = builtins.toJSON {
           providers.google-vertex.modelOverrides."gemini-4-neon" = {
             contextWindow = 256000;

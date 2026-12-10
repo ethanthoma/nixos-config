@@ -13,3 +13,7 @@
 # modules
 !modules/
 !modules/**/*
+
+!.github/
+!.github/workflows/
+!.github/workflows/pi-files.yml

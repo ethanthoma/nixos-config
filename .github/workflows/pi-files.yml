@@ -1,0 +1,28 @@
+name: pi-files
+on:
+  push:
+    paths:
+      - modules/home-manager/_pi-files/**
+      - modules/home-manager/pi.nix
+      - modules/pi-files.nix
+      - flake.nix
+      - flake.lock
+      - .github/workflows/pi-files.yml
+  pull_request:
+    paths:
+      - modules/home-manager/_pi-files/**
+      - modules/home-manager/pi.nix
+      - modules/pi-files.nix
+      - flake.nix
+      - flake.lock
+      - .github/workflows/pi-files.yml
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix develop --command check-pi-files
+      - run: nix build .#pi-files --no-link
