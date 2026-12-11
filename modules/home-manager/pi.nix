@@ -9,7 +9,7 @@
     }:
     let
       system = pkgs.stdenv.hostPlatform.system;
-      piFiles = self.packages.${system}.pi-files;
+      piFiles = inputs.pi-tools.packages.${system}.default;
       piPackage = inputs.pi.packages.${system}.default.overrideAttrs (old: {
         postInstall = (old.postInstall or "") + ''
           patch -p1 -d "$out/lib/pi/node_modules" < ${./patches/pi-ui.patch}
@@ -37,6 +37,7 @@
         "pi/extensions/pi-goal".source = inputs.pi-goal;
         "pi/extensions/pi-files.js".source = "${piFiles}/share/pi-files/index.js";
         "pi/extensions/pi-monitor.js".source = "${piFiles}/share/pi-files/monitor.js";
+        "pi/extensions/pi-browser.js".source = "${piFiles}/share/pi-files/browser.js";
         "pi/models.json".text = builtins.toJSON {
           providers.google-vertex.modelOverrides."gemini-4-neon" = {
             contextWindow = 256000;

@@ -1,6 +1,0 @@
-id: no-process-abort
-valid:
-  - 'fn stop() { std::process::exit(1); }'
-  - 'fn failed() -> Result<(), String> { Err("failed".into()) }'
-invalid:
-  - 'fn failed() { std::process::abort(); }'

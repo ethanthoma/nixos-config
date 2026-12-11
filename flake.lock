@@ -186,6 +186,27 @@
     "devshell_4": {
       "inputs": {
         "nixpkgs": [
+          "pi-tools",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1791918082,
+        "narHash": "sha256-oN9JrhRfHa7MUTdUq+11dHn7u0Z4WfEA4mhzBq0/zoQ=",
+        "owner": "numtide",
+        "repo": "devshell",
+        "rev": "9e29c63dde99a2d80c94b3d024c9768c01544558",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "devshell",
+        "type": "github"
+      }
+    },
+    "devshell_5": {
+      "inputs": {
+        "nixpkgs": [
           "runboard",
           "nixpkgs"
         ]
@@ -286,6 +307,24 @@
     },
     "flake-parts_5": {
       "inputs": {
+        "nixpkgs-lib": "nixpkgs-lib_2"
+      },
+      "locked": {
+        "lastModified": 1796169493,
+        "narHash": "sha256-Ljl9I/IJyDOIfWQtXod8f81JnDgc4HoveQrobekrtX4=",
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "type": "github"
+      }
+    },
+    "flake-parts_6": {
+      "inputs": {
         "nixpkgs-lib": [
           "runboard",
           "nixpkgs"
@@ -305,9 +344,9 @@
         "type": "github"
       }
     },
-    "flake-parts_6": {
+    "flake-parts_7": {
       "inputs": {
-        "nixpkgs-lib": "nixpkgs-lib_2"
+        "nixpkgs-lib": "nixpkgs-lib_3"
       },
       "locked": {
         "lastModified": 1793576659,
@@ -562,6 +601,21 @@
     },
     "nixpkgs-lib_2": {
       "locked": {
+        "lastModified": 1795928076,
+        "narHash": "sha256-2/n+aJ69nHqhMh3//zNOzohEu5bI29vtIhtXQ6Cns3M=",
+        "owner": "nix-community",
+        "repo": "nixpkgs.lib",
+        "rev": "052e13f3a0d2defdd6ac5024c21fc127d1da09ee",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "nixpkgs.lib",
+        "type": "github"
+      }
+    },
+    "nixpkgs-lib_3": {
+      "locked": {
         "lastModified": 1793504054,
         "narHash": "sha256-ThkfL3D/FhCiZFc9+3BtxwuMmpuK+/bGtXCSo1+yVew=",
         "owner": "nix-community",
@@ -706,6 +760,31 @@
         "type": "github"
       }
     },
+    "pi-tools": {
+      "inputs": {
+        "devshell": "devshell_4",
+        "flake-parts": "flake-parts_5",
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "pi": [
+          "pi"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797019875,
+        "narHash": "sha256-5rhmoTru1YYtVXu6ahhgH5aOwyv4qOUQGu92fuyGKfA=",
+        "owner": "ethanthoma",
+        "repo": "pi-tools",
+        "rev": "41987185a1f904f73f4627d948c9d486c94b8368",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ethanthoma",
+        "repo": "pi-tools",
+        "type": "github"
+      }
+    },
     "pyproject-build-systems": {
       "inputs": {
         "nixpkgs": [
@@ -790,6 +869,7 @@
         "nixpkgs": "nixpkgs_5",
         "pi": "pi",
         "pi-goal": "pi-goal",
+        "pi-tools": "pi-tools",
         "r2modman": "r2modman",
         "rose-pine-hyprcursor": "rose-pine-hyprcursor",
         "runboard": "runboard",
@@ -824,8 +904,8 @@
     "runboard": {
       "inputs": {
         "crane": "crane_3",
-        "devshell": "devshell_4",
-        "flake-parts": "flake-parts_5",
+        "devshell": "devshell_5",
+        "flake-parts": "flake-parts_6",
         "nixpkgs": "nixpkgs_6",
         "pyproject-build-systems": "pyproject-build-systems",
         "pyproject-nix": "pyproject-nix",
@@ -1004,7 +1084,7 @@
     },
     "wattkit": {
       "inputs": {
-        "flake-parts": "flake-parts_6",
+        "flake-parts": "flake-parts_7",
         "nixpkgs": [
           "nixpkgs"
         ]

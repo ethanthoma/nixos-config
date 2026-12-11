@@ -45,6 +45,11 @@
       url = "github:ethanthoma/pi-goal";
       flake = false;
     };
+    pi-tools = {
+      url = "github:ethanthoma/pi-tools";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.pi.follows = "pi";
+    };
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";

@@ -1,7 +1,0 @@
-{
-  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
-  "files": { "includes": ["*.js", "*.mjs"] },
-  "formatter": { "indentStyle": "tab" },
-  "linter": { "enabled": true, "rules": { "recommended": true } },
-  "assist": { "actions": { "source": { "organizeImports": "on" } } }
-}
