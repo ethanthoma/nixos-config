@@ -4,7 +4,19 @@ let
 in
 {
   flake.homeManagerModules.ethanthoma =
-    { lib, ... }:
+    {
+      lib,
+      osConfig ? { },
+      ...
+    }:
+    let
+      hasNvidia = lib.elem "nvidia" (osConfig.services.xserver.videoDrivers or [ ]);
+      gpuEnv = lib.optionalString hasNvidia ''
+
+        hl.env("LIBVA_DRIVER_NAME", "nvidia")
+        hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+      '';
+    in
     {
       imports = [
         ./_agent-cache
@@ -43,7 +55,15 @@ in
         portalPackage = null;
         configType = "lua";
         extraConfig =
-          builtins.replaceStrings [ "@background_color@" ] [ "0xff${lib.removePrefix "#" palette.base}" ]
+          builtins.replaceStrings
+            [
+              "@background_color@"
+              "@gpu_env@"
+            ]
+            [
+              "0xff${lib.removePrefix "#" palette.base}"
+              gpuEnv
+            ]
             (builtins.readFile ../_files/hyprland.lua);
       };
 

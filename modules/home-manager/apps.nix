@@ -32,7 +32,6 @@
       home.packages = [
         hatchzip
         jlsblk
-        inputs.ladybird-nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.ladybird
         pkgs.gh
         pkgs.tre
         pkgs.wget
@@ -66,6 +65,9 @@
         })
         pkgs.mpv
         pkgs.kdePackages.dolphin
+
+        # chat
+        pkgs.discord
 
         # audio
         pkgs.spotify
