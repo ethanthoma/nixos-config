@@ -5,6 +5,7 @@
     {
       environment.systemPackages = [
         pkgs.lxqt.pavucontrol-qt
+        pkgs.pipewire.jack
       ];
 
       security.rtkit.enable = true;
@@ -29,7 +30,6 @@
         alsa.enable = true;
         alsa.support32Bit = true;
         pulse.enable = true;
-        jack.enable = true;
 
         extraLadspaPackages = [ pkgs.deepfilternet ];
 
