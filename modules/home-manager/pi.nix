@@ -39,6 +39,20 @@
         "pi/extensions/pi-monitor.js".source = "${piFiles}/share/pi-files/monitor.js";
         "pi/extensions/pi-browser.js".source = "${piFiles}/share/pi-files/browser.js";
         "pi/models.json".text = builtins.toJSON {
+          providers.openai.models = [
+            {
+              id = "gpt-6.3-astra";
+              name = "GPT-6.3 Astra";
+              api = "openai-responses";
+              reasoning = true;
+              input = [
+                "text"
+                "image"
+              ];
+              contextWindow = 272000;
+              maxTokens = 128000;
+            }
+          ];
           providers.google-vertex.modelOverrides."gemini-4-neon" = {
             contextWindow = 256000;
           };
