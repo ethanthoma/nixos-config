@@ -22,6 +22,10 @@
           folders."keepass" = {
             path = "/home/ethanthoma/.local/share/keepass";
             devices = builtins.attrNames devices;
+            versioning = {
+              type = "staggered";
+              params.maxAge = "31536000";
+            };
           };
         };
       };
