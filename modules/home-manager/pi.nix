@@ -145,7 +145,8 @@
                 "*/@(gpt-6.2-sol|gpt-6.@([3-9]|[1-9][0-9])*|gpt-@([7-9]|[1-9][0-9])*)",
                 "*/@(gemini-4-neon|gemini-@([5-9]|[1-9][0-9])*)"
               ],
-              defaultTools: ["+codemode"]
+              defaultTools: ["+codemode"],
+              showHardwareCursor: true
             } | .compaction.enabled = true
           ' "$([ -f "$settings" ] && printf '%s' "$settings" || printf /dev/null)" > "$temporary"; then
             mv "$temporary" "$settings"
