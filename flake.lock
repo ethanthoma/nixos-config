@@ -772,11 +772,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797101231,
-        "narHash": "sha256-T+z596ZhtSbTBR9O+4byXqLcDv1GnEbzywStBK4FtfU=",
+        "lastModified": 1797116476,
+        "narHash": "sha256-Z6crpQ0EVmCeuNvsd5BBNq333x47ftDtUxdWCejo8d4=",
         "owner": "ethanthoma",
         "repo": "pi-tools",
-        "rev": "a3cd4c1df0e38dbfae309fb2ab4dbc8675db6e95",
+        "rev": "df8162a1d5caae325fc7deceac52b48638244f72",
         "type": "github"
       },
       "original": {
