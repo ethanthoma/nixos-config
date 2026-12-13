@@ -45,6 +45,10 @@
       url = "github:ethanthoma/pi-goal";
       flake = false;
     };
+    pi-compact = {
+      url = "github:ethanthoma/pi-compact";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     pi-tools = {
       url = "github:ethanthoma/pi-tools";
       inputs.nixpkgs.follows = "nixpkgs";

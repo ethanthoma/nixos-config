@@ -35,6 +35,7 @@
       xdg.configFile = {
         "pi/AGENTS.md".source = ./AGENTS.md;
         "pi/extensions/pi-goal".source = inputs.pi-goal;
+        "pi/extensions/pi-compact.js".source = "${inputs.pi-compact.packages.${system}.default}/share/pi-compact/index.js";
         "pi/extensions/pi-files.js".source = "${piFiles}/share/pi-files/index.js";
         "pi/extensions/pi-monitor.js".source = "${piFiles}/share/pi-files/monitor.js";
         "pi/extensions/pi-browser.js".source = "${piFiles}/share/pi-files/browser.js";
