@@ -9,10 +9,12 @@ let
     "ast-grep-policy"
     "bend-development"
     "code-style"
+    "gitignore-allowlist"
     "invariant-driven-testing"
     "performance-engineering"
     "plain-technical-prose"
     "structural-reasoning"
+    "ui-design"
     "webgpu-rendering"
   ];
 in
