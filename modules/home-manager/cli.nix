@@ -4,7 +4,6 @@
     { pkgs, ... }:
     {
       imports = [
-        self.homeManagerModules.agent-memory
         self.homeManagerModules.atuin
         self.homeManagerModules.direnv
         self.homeManagerModules.fzf

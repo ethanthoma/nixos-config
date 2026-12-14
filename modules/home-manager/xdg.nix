@@ -84,12 +84,6 @@
         CUDA_CACHE_PATH = "${cacheHome}/nv/ComputeCache";
         __GL_SHADER_DISK_CACHE_PATH = "${cacheHome}/nv/GLCache";
 
-        # Claude Code
-        CLAUDE_CONFIG_DIR = "${configHome}/claude";
-
-        # OpenAI Codex CLI
-        CODEX_HOME = "${configHome}/codex";
-
         # libpulse clients, including applications launched outside a shell.
         PULSE_COOKIE = "${configHome}/pulse/cookie";
 
@@ -111,7 +105,6 @@
       systemd.user.sessionVariables = {
         CARGO_HOME = "${dataHome}/cargo";
         RUSTUP_HOME = "${dataHome}/rustup";
-        CLAUDE_CONFIG_DIR = "${configHome}/claude";
         PULSE_COOKIE = "${configHome}/pulse/cookie";
         BEND_NO_TELEMETRY = "1";
       };
@@ -120,7 +113,6 @@
       programs.bash.initExtra = lib.mkAfter ''
         export HISTFILE
         # Refresh relocated paths even when the terminal inherits an old session.
-        export CLAUDE_CONFIG_DIR="${configHome}/claude"
         export PULSE_COOKIE="${configHome}/pulse/cookie"
         export BEND_NO_TELEMETRY=1
       '';

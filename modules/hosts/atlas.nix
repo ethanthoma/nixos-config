@@ -8,7 +8,6 @@ let
   # nixpkgs and builds everything against it. Its modules live in ./_atlas and see these under the usual names.
   atlas_inputs = {
     runboard = inputs.runboard;
-    pi = inputs.pi;
   };
 in
 {
@@ -32,7 +31,7 @@ in
         home-manager.useUserPackages = true;
         home-manager.users.${username}.imports = [
           self.homeManagerModules.cli
-          self.homeManagerModules.pi-settings
+          self.homeManagerModules.agents
           ./_atlas/home.nix
         ];
         home-manager.extraSpecialArgs = { inherit username inputs; };

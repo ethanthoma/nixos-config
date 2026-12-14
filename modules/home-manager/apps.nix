@@ -9,6 +9,7 @@
       ...
     }:
     let
+      steam_enabled = osConfig.programs.steam.enable or false;
       jlsblk = inputs.jlsblk.packages.${pkgs.stdenv.hostPlatform.system}.default;
       hatchzip = pkgs.appimageTools.wrapType2 rec {
         pname = "hatchzip";
@@ -80,8 +81,8 @@
         # backup
         pkgs.rclone
       ]
-      ++ lib.optional (osConfig.networking.hostName == "desktop") pkgs.zoom-us
-      ++ lib.optionals osConfig.programs.steam.enable [
+      ++ lib.optional ((osConfig.networking.hostName or "") == "desktop") pkgs.zoom-us
+      ++ lib.optionals steam_enabled [
         inputs.r2modman.legacyPackages.${pkgs.stdenv.hostPlatform.system}.r2modman
       ];
 
@@ -147,7 +148,7 @@
           "video/x-msvideo" = [ "mpv.desktop" ];
           "video/x-ms-wmv" = [ "mpv.desktop" ];
         }
-        // lib.optionalAttrs osConfig.programs.steam.enable {
+        // lib.optionalAttrs steam_enabled {
           "x-scheme-handler/ror2mm" = [ "r2modman.desktop" ];
         };
         associations.added = {

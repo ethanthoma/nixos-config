@@ -19,11 +19,9 @@ in
     in
     {
       imports = [
-        ./_agent-cache
-        ./_agent-skills
+        self.homeManagerModules.agents
         self.homeManagerModules.cli
         self.homeManagerModules.apps
-        self.homeManagerModules.antigravity
         self.homeManagerModules.eza
         self.homeManagerModules.fizzy
         self.homeManagerModules.fuzzel
@@ -34,7 +32,6 @@ in
         self.homeManagerModules.keepassxc
         self.homeManagerModules.mako
         self.homeManagerModules.zen-mods
-        self.homeManagerModules.pi
         self.homeManagerModules.secretspec
         self.homeManagerModules.waybar
         self.homeManagerModules.workspace-indicator
