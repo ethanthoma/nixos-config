@@ -21,7 +21,7 @@
         {
           tmux-config = mkMutableConfig {
             name = "tmux-config";
-            repoUrl = "https://github.com/ethanthoma/tmux-config.git";
+            repoUrl = "https://github.com/ethanthoma/tmux.git";
             configPath = ".config/tmux";
             submodules = true;
           };
