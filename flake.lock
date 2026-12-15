@@ -785,11 +785,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797283175,
-        "narHash": "sha256-r8v8TSwuklGKY2d7kLj1QyztuGiyuqdB3mLOCCjz3w8=",
+        "lastModified": 1797297347,
+        "narHash": "sha256-DXv4uex02Z4NKGptaYuvX9NfiZLAw46fvvrLzIaTW7s=",
         "owner": "ethanthoma",
         "repo": "pi-compact",
-        "rev": "e4f4415172a586524da7670cbbfa0111a83df2b6",
+        "rev": "129d7a835defa0a46f9bf6633aee7e860100ebe3",
         "type": "github"
       },
       "original": {
@@ -801,11 +801,11 @@
     "pi-goal": {
       "flake": false,
       "locked": {
-        "lastModified": 1795043261,
-        "narHash": "sha256-SaO1DS6fSjdWroWam/D4tH+iudID3d0vBIW3aqhWpG8=",
+        "lastModified": 1797297347,
+        "narHash": "sha256-olTe6eopw1OMtaRkcoDIF3cvA3h02hHgLVP1Spkh3aM=",
         "owner": "ethanthoma",
         "repo": "pi-goal",
-        "rev": "b3aa34d8d563010e656f7a01f836b18acf545c9b",
+        "rev": "d89d65f0fb2d2e69db222d9dca2be94b855bf8fb",
         "type": "github"
       },
       "original": {
@@ -826,11 +826,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797237083,
-        "narHash": "sha256-Sg6HH+cu21n2Z+DFq9i87P0M7I+o/iAoHrCwmWHtrV0=",
+        "lastModified": 1797297347,
+        "narHash": "sha256-6H+lr24Dcl+/UOvoZ5Y8MAcjMDoXP+eANo3i1qfktrs=",
         "owner": "ethanthoma",
         "repo": "pi-tools",
-        "rev": "76a9d4414adf718b9b7f69f6620915178a7fe60c",
+        "rev": "65a74b5888108a422643ca1bd9acc969ef4a4f6c",
         "type": "github"
       },
       "original": {
